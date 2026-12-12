@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <strong>A local-first media workspace for supported video sources and SoundCloud original downloads, with playlist import, batch queues, browser delivery, and a native desktop file library.</strong>
+  <strong>A Windows-first, local media download manager with native Save As dialogs, batch queues, playlist imports, format conversion and a searchable desktop file library. A browser interface is also available.</strong>
   <br />
-  Switch modes, inspect media, and follow the download pipeline in a neon-lit interface.
+  Built with Electron, React, Express, yt-dlp and FFmpeg.
 </p>
 
 <p align="center">
@@ -26,6 +26,7 @@
 </p>
 
 <p align="center">
+  <a href="#-download-for-windows">Windows installer</a> ·
   <a href="#-what-is-sonic">Overview</a> ·
   <a href="#-modes--features">Modes & features</a> ·
   <a href="#-quick-start">Quick start</a> ·
@@ -36,6 +37,41 @@
 </p>
 
 ---
+
+## 🪟 Download for Windows
+
+**Windows desktop is the primary development target.** The application uses an Electron shell with an embedded local API, so there is no need to run a separate web server manually.
+
+| Distribution | What to use |
+|---|---|
+| Windows installer | NSIS setup executable, `Sonic-Downloader-<version>-<arch>-setup.exe` |
+| Windows unpacked build | Extract the entire archive and launch the application executable; keep its resources alongside it |
+| Browser mode | Run the local frontend and backend for development or browser-based use |
+
+### Get a build
+
+1. Open [GitHub Actions — CI](https://github.com/KRISHBHADWAL/sonic-downloader/actions/workflows/ci.yml).
+2. Select a successful run on `master`.
+3. Download the **sonic-downloader-windows-installer** artifact (GitHub sign-in may be required).
+4. Extract the artifact ZIP and run the setup executable.
+
+CI artifacts expire after 14 days. They are development builds, not a promise of signed or stable releases. An unsigned build may trigger Windows SmartScreen; verify its source before running it.
+
+### Media engine requirements
+
+The installer packages the desktop shell, frontend and local API, but currently requires Python 3.11+ and yt-dlp installed separately. FFmpeg is required for conversion and subtitles; Deno 2.3+ or Node.js 22+ is recommended for YouTube challenge support. Use the in-app runtime check to verify availability.
+
+### Build your own Windows installer
+
+From PowerShell on Windows, with Node.js 22.22.2+ installed:
+
+```powershell
+npm ci
+npm ci --prefix backend
+npm run desktop:pack
+```
+
+The installer is generated under `release/`. For development, use `npm run desktop`.
 
 ## ⚡ What is SONIC?
 
@@ -436,6 +472,22 @@ The pull-request CI builds and validates both Linux and Windows desktop packages
 
 GitHub Actions runs the frontend tests, desktop security tests, relative-asset packaging checks, production build, and backend test suite on pull requests and pushes to `master`.
 
+## 🗺️ Product roadmap
+
+The following are planned development goals, not claims about the current installer:
+
+| Area | Planned work |
+|---|---|
+| Windows distribution | Simplified media-engine setup, signed releases and update checks |
+| Download engine | Shared media and direct-file jobs, concurrency and bandwidth controls |
+| Recovery | Persistent scheduling, safe retries and interrupted-transfer recovery |
+| Download library | Media playback, categories and improved file management |
+| Diagnostics | Engine health, version checks and privacy-safe report export |
+| Torrent support | Dedicated backend engine and resource controls |
+| Browser experience | Feature parity where browser capabilities permit |
+
+Android development is maintained separately on `android/standalone-app`. Native Android functionality is not included in the Windows installer.
+
 ## 🛠️ Troubleshooting
 
 | Issue | What to check |
@@ -523,7 +575,7 @@ sonic-downloader/
 <p align="center">
   <strong>SONIC ⚡ DOWNLOADER</strong>
   <br />
-  <sub>One interface. Two modes. Built for the dark.</sub>
+  <sub>Windows-first. Local-first. Built for the dark.</sub>
   <br /><br />
   <a href="https://github.com/KRISHBHADWAL/sonic-downloader">Repository</a> ·
   <a href="https://github.com/KRISHBHADWAL/sonic-downloader/issues">Report an issue</a>
