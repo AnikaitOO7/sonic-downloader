@@ -1,3 +1,4 @@
+import { restoreQueue } from './downloads/engine.js';
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { deliverDownload } from './platform/download.js';
@@ -188,13 +189,7 @@ const Downloader = () => {
   const [queueInput, setQueueInput] = useState('');
   const [queue, setQueue] = useState(() => {
     const stored = readStorage(STORAGE_KEYS.queue, []);
-    return Array.isArray(stored) ? stored
-      .filter(item => item && typeof item.id === 'string' && typeof item.url === 'string' && ['video', 'music'].includes(item.mode))
-      .filter(item => ['queued', 'downloading', 'failed', 'cancelled', 'completed'].includes(item.status))
-      .slice(0, MAX_QUEUE_ITEMS)
-      .map(item => item.status === 'downloading'
-        ? { ...item, status: 'queued', error: 'Previous session ended before this item completed.' }
-        : item) : [];
+    return restoreQueue(stored);
   });
   const [history, setHistory] = useState(() => {
     const stored = readStorage(STORAGE_KEYS.history, []);
@@ -352,6 +347,7 @@ const Downloader = () => {
     const current = queueRef.current;
     const next = typeof updater === 'function' ? updater(current) : updater;
     queueRef.current = next;
+    writeStorage(STORAGE_KEYS.queue, next);
     if (componentMountedRef.current) setQueue(next);
   };
 
@@ -468,7 +464,7 @@ const Downloader = () => {
         const controller = new AbortController();
         activeControllerRef.current = controller;
         updateQueue(current => current.map(item => item.id === next.id
-          ? { ...item, status: 'downloading', attempts: (item.attempts || 0) + 1, error: '' }
+          ? { ...item, status: 'downloading', phase: 'preparing', attempts: (item.attempts || 0) + 1, error: '' }
           : item));
 
         try {
@@ -533,6 +529,7 @@ const Downloader = () => {
             typeof window !== 'undefined' &&
             window.sonicDesktop &&
             typeof window.sonicDesktop.download === 'function';
+          updateQueue(current => current.map(item => item.id === next.id ? { ...item, phase: 'delivery' } : item));
           let delivery;
           if (nativeSaveDialog) setQueueNativeSaveOpen(true);
           try {
