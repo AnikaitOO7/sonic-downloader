@@ -133,7 +133,7 @@ describe('local persistence', () => {
   });
 });
 
- test('normalizes saved bandwidth limits', () => {
+it('normalizes saved bandwidth limits', () => {
   expect(normalizePreferences({ speedLimitKiB: 512 }).speedLimitKiB).toBe(512);
   expect(normalizePreferences({ speedLimitKiB: '512' }).speedLimitKiB).toBe(0);
   expect(normalizePreferences({ speedLimitKiB: -1 }).speedLimitKiB).toBe(0);
