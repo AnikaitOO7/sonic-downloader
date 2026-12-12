@@ -2,7 +2,9 @@ name: Android dependency validation
 
 on:
   pull_request:
-    branches: [android/standalone-app]
+    branches: [master, android/standalone-app]
+  push:
+    branches: [android/standalone-app, feature/download-engine-next]
   workflow_dispatch:
 
 permissions:
