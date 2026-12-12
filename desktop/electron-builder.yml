@@ -14,6 +14,10 @@ files:
 extraResources:
   - from: backend/server.js
     to: backend/server.js
+  - from: backend/bandwidth.js
+    to: backend/bandwidth.js
+  - from: backend/diagnostics.js
+    to: backend/diagnostics.js
   - from: backend/node_modules
     to: backend/node_modules
 win:
