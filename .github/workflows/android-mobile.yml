@@ -1,8 +1,10 @@
 name: Android dependency validation
 
 on:
+  push:
+    branches: [android/standalone-app, feature/download-engine-reliability]
   pull_request:
-    branches: [android/standalone-app]
+    branches: [master, android/standalone-app]
   workflow_dispatch:
 
 permissions:
@@ -36,3 +38,9 @@ jobs:
       - name: Build Android APKs
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug
+      - name: Upload debug APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonic-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
