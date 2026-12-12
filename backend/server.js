@@ -1,3 +1,4 @@
+const { bandwidthArgs } = require('./bandwidth');
 const express = require('express');
 const { spawn, spawnSync } = require('child_process');
 const { randomUUID, timingSafeEqual } = require('crypto');
@@ -626,6 +627,9 @@ app.post('/music-info', (req, res) => {
 });
 
 app.post('/music-download', (req, res) => {
+  let rateArgs;
+  try { rateArgs = bandwidthArgs(req.body?.speedLimitKiB); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   const checked = validateSoundCloudUrl(req.body && req.body.url);
   if (checked.error) return res.status(400).json({ error: checked.error });
 
@@ -644,6 +648,7 @@ app.post('/music-download', (req, res) => {
 
   runYtDlp([
     ...cookieArgs,
+    ...rateArgs,
     '--no-playlist',
     '--no-warnings',
     '--newline',
@@ -702,6 +707,9 @@ app.post('/playlist-info', (req, res) => {
 });
 
 app.post('/download', (req, res) => {
+  let rateArgs;
+  try { rateArgs = bandwidthArgs(req.body?.speedLimitKiB); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
   const checked = validateVideoUrl(req.body && req.body.url);
   if (checked.error) return res.status(400).json({ error: checked.error });
 
@@ -725,6 +733,7 @@ app.post('/download', (req, res) => {
   sendSseEvent(res, 'progress', { percent: 0, stage: 'Connecting to platform' });
 
   const downloadArgs = [
+    ...rateArgs,
     '--no-playlist',
     '--no-warnings',
     '--newline'

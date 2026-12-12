@@ -512,7 +512,7 @@ const Downloader = () => {
           const streamResponse = await fetch(API_BASE_URL + endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...API_HEADERS },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ ...payload, speedLimitKiB: preferences.speedLimitKiB || 0 }),
             signal: controller.signal
           });
           const result = await readDownloadEvents(streamResponse, progress => {
@@ -786,7 +786,7 @@ const Downloader = () => {
           Accept: 'text/event-stream',
           ...API_HEADERS
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, speedLimitKiB: preferences.speedLimitKiB || 0 }),
         signal: controller.signal
       });
 
@@ -1290,6 +1290,10 @@ const Downloader = () => {
         <details className="workspace-panel settings-panel">
           <summary>SETTINGS & DESKTOP OPTIONS</summary>
           <div className="settings-grid">
+            <label htmlFor="speed-limit">MEDIA SPEED LIMIT (KiB/s)</label>
+            <select id="speed-limit" value={preferences.speedLimitKiB || 0} onChange={event => setPreferences(current => ({ ...current, speedLimitKiB: Number(event.target.value) }))}>
+              {[0, 128, 256, 512, 1024, 2048, 5120, 10240].map(rate => <option key={rate} value={rate}>{rate === 0 ? "Unlimited" : rate + " KiB/s"}</option>)}
+            </select>
             <label htmlFor="default-resolution">DEFAULT VIDEO QUALITY</label>
             <select id="default-resolution" value={preferences.defaultResolution} onChange={event => setPreferences(current => ({ ...current, defaultResolution: event.target.value }))}>
               <option value="480">480p</option>

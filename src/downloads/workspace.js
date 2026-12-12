@@ -8,6 +8,7 @@ export const MAX_QUEUE_ITEMS = 500;
 
 export const DEFAULT_PREFERENCES = {
   defaultResolution: '1080',
+  speedLimitKiB: 0,
   notifications: false,
   outputType: 'video',
   audioFormat: 'mp3',
@@ -24,6 +25,7 @@ export function normalizePreferences(value) {
   const language = typeof input.subtitleLanguage === 'string' ? input.subtitleLanguage : 'en';
 
   return {
+    speedLimitKiB: Number.isSafeInteger(input.speedLimitKiB) && input.speedLimitKiB >= 32 && input.speedLimitKiB <= 102400 ? input.speedLimitKiB : 0,
     defaultResolution: resolutions.has(String(input.defaultResolution))
       ? String(input.defaultResolution)
       : DEFAULT_PREFERENCES.defaultResolution,
