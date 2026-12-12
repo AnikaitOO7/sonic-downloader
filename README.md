@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="#-download-for-windows">Windows installer</a> ·
+  <a href="#-development-branches">Branches</a> ·
   <a href="#-what-is-sonic">Overview</a> ·
   <a href="#-modes--features">Modes & features</a> ·
   <a href="#-quick-start">Quick start</a> ·
@@ -38,40 +38,34 @@
 
 ---
 
-## 🪟 Download for Windows
+## Project vision
 
-**Windows desktop is the primary development target.** The application uses an Electron shell with an embedded local API, so there is no need to run a separate web server manually.
+SONIC is a personal software project evolving into a full-featured download manager. The Windows desktop application is the primary focus of this branch: a local-first workspace for discovering media formats, managing download queues, converting files and organizing saved downloads. The browser interface shares its React frontend and local API, while the desktop shell adds native operating-system integration.
 
-| Distribution | What to use |
+The mobile application is a separate product variant, with its own native Android architecture, lifecycle and platform-specific features. The two variants share a project identity but are developed independently.
+
+> **Development status:** Windows is under active development. A public Windows executable will be released once the planned features are implemented and the application has passed integration, security and installer testing. No public installer is being offered at this stage.
+
+## 🌿 Development branches
+
+| Branch | Purpose |
 |---|---|
-| Windows installer | NSIS setup executable, `Sonic-Downloader-<version>-<arch>-setup.exe` |
-| Windows unpacked build | Extract the entire archive and launch the application executable; keep its resources alongside it |
-| Browser mode | Run the local frontend and backend for development or browser-based use |
+| `master` | Main Windows desktop and browser codebase; the primary development and integration target for the Windows product. |
+| `android/standalone-app` | Separate native Android application, with its own services, build system and mobile-specific functionality. |
+| `feature/web-manager` | Staging branch for shared desktop/browser download-management improvements before integration into master. |
+| `feature/download-engine-reliability` | Android-side reliability and build-workflow development, kept separate from Windows work. |
 
-### Get a build
+Feature branches isolate changes while they are reviewed and tested. Windows improvements are integrated into master through validated changes; Android improvements stay in the mobile development line. Compatible ideas can be adapted between variants, but entire branches are not merged indiscriminately.
 
-1. Open [GitHub Actions — CI](https://github.com/KRISHBHADWAL/sonic-downloader/actions/workflows/ci.yml).
-2. Select a successful run on `master`.
-3. Download the **sonic-downloader-windows-installer** artifact (GitHub sign-in may be required).
-4. Extract the artifact ZIP and run the setup executable.
-
-CI artifacts expire after 14 days. They are development builds, not a promise of signed or stable releases. An unsigned build may trigger Windows SmartScreen; verify its source before running it.
-
-### Media engine requirements
-
-The installer packages the desktop shell, frontend and local API, but currently requires Python 3.11+ and yt-dlp installed separately. FFmpeg is required for conversion and subtitles; Deno 2.3+ or Node.js 22+ is recommended for YouTube challenge support. Use the in-app runtime check to verify availability.
-
-### Build your own Windows installer
-
-From PowerShell on Windows, with Node.js 22.22.2+ installed:
-
-```powershell
-npm ci
-npm ci --prefix backend
-npm run desktop:pack
+```mermaid
+flowchart TD
+    W["master — Windows desktop + browser"] --> F["Windows feature branches"]
+    F --> T["Review and testing"]
+    T --> W
+    W --> R["Future Windows EXE release"]
+    A["android/standalone-app — native mobile"] --> M["Android feature branches"]
+    M --> A
 ```
-
-The installer is generated under `release/`. For development, use `npm run desktop`.
 
 ## ⚡ What is SONIC?
 
@@ -255,14 +249,14 @@ On Windows, install yt-dlp with `py -m pip install --upgrade "yt-dlp[default]"`;
 
 For full YouTube JavaScript challenge support, install Deno 2.3+ (recommended) or Node.js 22+ and make sure it is available on PATH. The desktop startup check reports when this support is incomplete.
 
-Package an installer for the current operating system, or an unpacked app for testing:
+For contributors only, package an installer or an unpacked app for local development testing:
 
 ```bash
 npm run desktop:pack
 npm run desktop:pack:dir
 ```
 
-Windows builds use NSIS, macOS builds use DMG, and Linux builds use AppImage. See [desktop/README.md](desktop/README.md) for setup, signing, the native file library, and security details.
+The packaging configuration uses NSIS for Windows, DMG for macOS and AppImage for Linux. Windows is the primary release target; other packaging targets do not imply public releases. See [desktop/README.md](desktop/README.md) for setup, signing, the native file library, and security details.
 
 ## 🎮 Using Sonic Downloader
 
@@ -468,11 +462,11 @@ npm test
 | `npm start` | `backend/` | Start the Express API |
 | `npm test` | `backend/` | Run backend tests |
 
-The pull-request CI builds and validates both Linux and Windows desktop packages. It uploads the Linux `sonic-downloader-linux-unpacked` artifact, the Windows `sonic-downloader-windows-unpacked` artifact, and the Windows `sonic-downloader-windows-installer` NSIS setup executable. Artifacts are retained for 14 days.
+CI builds and validates Linux and Windows desktop packages for development testing. These are not public product releases.
 
 GitHub Actions runs the frontend tests, desktop security tests, relative-asset packaging checks, production build, and backend test suite on pull requests and pushes to `master`.
 
-## 🗺️ Product roadmap
+## 🗺️ Windows product roadmap
 
 The following are planned development goals, not claims about the current installer:
 
