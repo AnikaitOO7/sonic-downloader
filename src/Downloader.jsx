@@ -868,13 +868,33 @@ const Downloader = () => {
       </header>
 
       <main className="page-content">
-        <section className="hero">
+        <nav className="command-nav" aria-label="Workspace navigation">
+          {[
+            ['overview', 'Overview', '01'],
+            ['source', 'New download', '02'],
+            ['queue', 'Transfer queue', '03'],
+            ['library', 'Library & history', '04'],
+            ['diagnostics', 'Diagnostics', '05'],
+            ['settings', 'Settings', '06']
+          ].map(([id, label, index]) => <a key={id} href={'#' + id}><span aria-hidden="true">{index}</span>{label}</a>)}
+        </nav>
+
+        <section className="hero" id="overview">
           <div className="eyebrow"><span className="eyebrow-line" /> ONE TOOL. TWO MODES. <span className="eyebrow-index">SYS // 001</span></div>
           <h1>MOVE AT THE SPEED<br /><span>OF SONIC.</span></h1>
           <p className="hero-copy">Video when you need it. SoundCloud music when you feel it.<br className="desktop-break" /> One workspace, tuned for the digital night.</p>
         </section>
 
-        <section className="download-panel" aria-label="Sonic Downloader">
+        <section className="command-stats" aria-label="Queue overview">
+          {[
+            ['Waiting', queue.filter(item => item.status === 'queued').length],
+            ['Active', queue.filter(item => item.status === 'downloading').length],
+            ['Completed', queue.filter(item => item.status === 'completed').length],
+            ['Needs attention', queue.filter(item => item.status === 'failed').length]
+          ].map(([label, count]) => <a href="#queue" key={label} className="command-stat"><span>{label}</span><strong>{count}</strong></a>)}
+        </section>
+
+        <section className="download-panel" id="source" aria-label="Sonic Downloader">
           <div className="panel-header">
             <div><span className="panel-kicker">01 / SOURCE INPUT</span><h2>{isMusic ? 'Find your sound' : 'Start your download'}</h2></div>
             <span className="panel-chip"><span /> {isMusic ? 'SOUNDCLOUD MODE' : 'VIDEO MODE'}</span>
@@ -1120,7 +1140,7 @@ const Downloader = () => {
           )}
         </section>
 
-        <section className="workspace-panel" aria-label="Download queue">
+        <section className="workspace-panel" id="queue" aria-label="Download queue">
           <div className="workspace-heading">
             <div><span className="panel-kicker">04 / DOWNLOAD WORKSPACE</span><h2>Queue manager</h2></div>
             <span className="panel-chip">{queue.filter(item => item.status === 'queued').length} WAITING</span>
@@ -1187,7 +1207,7 @@ const Downloader = () => {
             : 'Queue jobs run one at a time. In the desktop app, each item opens a native save dialog and successful saves appear in the local file library. In the web app, the browser download manager controls the save location.'}</p>
         </section>
 
-        <section className="workspace-panel" aria-label="Download history">
+        <section className="workspace-panel" id="library" aria-label="Download history">
           <div className="workspace-heading">
             <div><span className="panel-kicker">05 / DOWNLOAD HISTORY</span><h2>Recent download hand-offs</h2></div>
             <span className="panel-chip">{history.length} SAVED</span>
@@ -1282,7 +1302,7 @@ const Downloader = () => {
           )}
         </section>
 
-        <details className="workspace-panel settings-panel">
+        <details className="workspace-panel settings-panel" id="diagnostics">
           <summary>DIAGNOSTICS CENTRE</summary>
           <p className="workspace-note">Check backend connectivity and installed media engines. Reports exclude URLs, tokens and file paths.</p>
           <button type="button" className="neon-button" disabled={diagnosticState.status === 'loading' || !desktopBackendReady} onClick={async () => {
@@ -1306,7 +1326,7 @@ const Downloader = () => {
               }}>EXPORT REPORT</button></>}
           </div>
         </details>
-        <details className="workspace-panel settings-panel">
+        <details className="workspace-panel settings-panel" id="settings">
           <summary>SETTINGS & DESKTOP OPTIONS</summary>
           <div className="settings-grid">
             <label htmlFor="speed-limit">MEDIA SPEED LIMIT (KiB/s)</label>
