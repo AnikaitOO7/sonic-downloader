@@ -1,11 +1,11 @@
 <!--
   SONIC Downloader · main project README
-  Animated wordmark maintained locally in assets/sonic-banner.gif.
+  Neon wordmark maintained locally in assets/sonic-manager-banner.svg.
 -->
 
 <p align="center">
   <a href="https://github.com/KRISHBHADWAL/sonic-downloader">
-    <img src="./assets/sonic-banner.gif" alt="SONIC Downloader — animated neon wordmark" width="900" />
+    <img src="./assets/sonic-manager-banner.svg" alt="SONIC — The Ultimate Manager" width="900" />
   </a>
 </p>
 
@@ -517,7 +517,7 @@ Android development is maintained separately on `android/standalone-app`. Native
 ```text
 sonic-downloader/
 ├── assets/
-│   └── sonic-banner.gif
+│   └── sonic-manager-banner.svg
 ├── desktop/
 │   ├── main.cjs
 │   ├── preload.cjs
