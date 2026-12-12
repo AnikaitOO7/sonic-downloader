@@ -17,7 +17,7 @@ function publicIPv4(ip) {
 function validateUrl(value) {
   if(typeof value !== 'string'||value.length>2048) throw Error('Invalid URL');
   const url=new URL(value);
-  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.port||net.isIP(url.hostname.replace(/^\\[|\\]$/g,''))) throw Error('Unsupported URL');
+  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.port||url.hostname.startsWith('[')||net.isIP(url.hostname)) throw Error('Unsupported URL');
   return url;
 }
 async function requestPublic(value,signal,redirects=0) {
