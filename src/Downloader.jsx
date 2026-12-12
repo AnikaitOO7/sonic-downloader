@@ -513,7 +513,7 @@ const Downloader = () => {
           const streamResponse = await fetch(API_BASE_URL + endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...API_HEADERS },
-            body: JSON.stringify({ ...payload, speedLimitKiB: preferences.speedLimitKiB || 0 }),
+            body: JSON.stringify(preferences.speedLimitKiB ? { ...payload, speedLimitKiB: preferences.speedLimitKiB } : payload),
             signal: controller.signal
           });
           const result = await readDownloadEvents(streamResponse, progress => {
@@ -787,7 +787,7 @@ const Downloader = () => {
           Accept: 'text/event-stream',
           ...API_HEADERS
         },
-        body: JSON.stringify({ ...payload, speedLimitKiB: preferences.speedLimitKiB || 0 }),
+        body: JSON.stringify(preferences.speedLimitKiB ? { ...payload, speedLimitKiB: preferences.speedLimitKiB } : payload),
         signal: controller.signal
       });
 
