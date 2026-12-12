@@ -153,6 +153,36 @@ async function readDownloadEvents(response, onProgress, signal) {
   return result;
 }
 
+function DirectManager({rate}) {
+  const [url,setUrl]=useState('');
+  const [status,setStatus]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [percent,setPercent]=useState(0);
+  const controller=useRef(null);
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  const start=async event=>{
+    event.preventDefault();
+    if(controller.current)return;
+    const c=new AbortController();controller.current=c;setBusy(true);setPercent(0);setStatus('Connecting');
+    try{
+      const response=await fetch(API_BASE_URL+'/direct-download',{method:'POST',headers:{'Content-Type':'application/json',Accept:'text/event-stream',...API_HEADERS},body:JSON.stringify({url,speedLimitKiB:rate}),signal:c.signal});
+      const result=await readDownloadEvents(response,p=>{setPercent(p.percent);setStatus(p.stage);},c.signal);
+      if(c.signal.aborted)throw Error('Cancelled');
+      setStatus('Delivering file');
+      await openDownload(result.downloadUrl,result.filename,API_BASE_URL);
+      setPercent(100);setStatus('File delivery finished');
+    }catch(error){setStatus(c.signal.aborted?'Cancelled':error.message);}
+    finally{controller.current=null;setBusy(false);}
+  };
+  return <section className="workspace-panel" id="direct" aria-label="Direct download manager">
+    <div className="workspace-heading"><h2>Download manager</h2></div>
+    <p className="workspace-note">Direct public HTTP/HTTPS file links. One transfer at a time, up to 2 GiB.</p>
+    <form className="source-form" onSubmit={start}><label htmlFor="direct-url">FILE URL</label><div className="url-row"><span className="url-prefix" aria-hidden="true">↓</span><input id="direct-url" type="url" required value={url} onChange={e=>setUrl(e.target.value)} disabled={busy}/><button className="neon-button" disabled={busy}>DOWNLOAD FILE</button></div></form>
+    {busy&&<button type="button" className="neon-button" onClick={()=>controller.current?.abort()}>CANCEL TRANSFER</button>}
+    <progress max="100" value={percent} aria-label="Direct download progress"/><p role="status">{status}</p>
+  </section>;
+}
+
 const Downloader = () => {
   const [diagnosticState, setDiagnosticState] = useState({ status: 'idle' });
   const [mode, setMode] = useState('video');
@@ -872,7 +902,8 @@ const Downloader = () => {
           {[
             ['overview', 'Overview', '01'],
             ['source', 'New download', '02'],
-            ['queue', 'Transfer queue', '03'],
+            ['direct', 'Download manager', '03'],
+            ['queue', 'Transfer queue', '04'],
             ['library', 'Library & history', '04'],
             ['diagnostics', 'Diagnostics', '05'],
             ['settings', 'Settings', '06']
@@ -1140,6 +1171,7 @@ const Downloader = () => {
           )}
         </section>
 
+        <DirectManager rate={preferences.speedLimitKiB} />
         <section className="workspace-panel" id="queue" aria-label="Download queue">
           <div className="workspace-heading">
             <div><span className="panel-kicker">04 / DOWNLOAD WORKSPACE</span><h2>Queue manager</h2></div>

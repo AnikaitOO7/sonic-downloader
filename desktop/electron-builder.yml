@@ -18,6 +18,8 @@ extraResources:
     to: backend/bandwidth.js
   - from: backend/diagnostics.js
     to: backend/diagnostics.js
+  - from: backend/direct-download.js
+    to: backend/direct-download.js
   - from: backend/node_modules
     to: backend/node_modules
 win:
