@@ -152,6 +152,7 @@ async function readDownloadEvents(response, onProgress, signal) {
 }
 
 const Downloader = () => {
+  const [diagnosticState, setDiagnosticState] = useState({ status: 'idle' });
   const [mode, setMode] = useState('video');
   const [url, setUrl] = useState('');
   const [desktopRuntime, setDesktopRuntime] = useState(() =>
@@ -1287,6 +1288,30 @@ const Downloader = () => {
           )}
         </section>
 
+        <details className="workspace-panel settings-panel">
+          <summary>DIAGNOSTICS CENTRE</summary>
+          <p className="workspace-note">Check backend connectivity and installed media engines. Reports exclude URLs, tokens and file paths.</p>
+          <button type="button" className="neon-button" disabled={diagnosticState.status === 'loading' || !desktopBackendReady} onClick={async () => {
+            setDiagnosticState({ status: 'loading' });
+            try {
+              const { data } = await axios.get(API_BASE_URL + '/diagnostics', { headers: API_HEADERS, timeout: 12000 });
+              setDiagnosticState({ status: 'ready', data });
+            } catch { setDiagnosticState({ status: 'error' }); }
+          }}>CHECK ENGINE HEALTH</button>
+          <div role="status" aria-live="polite">
+            {diagnosticState.status === 'loading' && <p>Checking engines…</p>}
+            {diagnosticState.status === 'error' && <p>Diagnostics unavailable. Check backend connectivity and configuration.</p>}
+            {diagnosticState.status === 'ready' && <><p>Backend connected · Node {diagnosticState.data.node}</p>
+              <p>yt-dlp: {diagnosticState.data.ytDlp.available ? diagnosticState.data.ytDlp.version || 'Available' : 'Unavailable'}</p>
+              <p>FFmpeg: {diagnosticState.data.ffmpeg.available ? diagnosticState.data.ffmpeg.version || 'Available' : 'Unavailable'}</p>
+              <button type="button" className="text-button" onClick={() => {
+                const blob = new Blob([JSON.stringify(diagnosticState.data, null, 2)], { type: 'application/json' });
+                const href = URL.createObjectURL(blob);
+                const link = document.createElement('a'); link.href = href; link.download = 'sonic-diagnostics.json'; link.click();
+                setTimeout(() => URL.revokeObjectURL(href), 1000);
+              }}>EXPORT REPORT</button></>}
+          </div>
+        </details>
         <details className="workspace-panel settings-panel">
           <summary>SETTINGS & DESKTOP OPTIONS</summary>
           <div className="settings-grid">

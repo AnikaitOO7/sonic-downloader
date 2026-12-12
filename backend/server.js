@@ -1,3 +1,4 @@
+const { diagnostics } = require('./diagnostics');
 const { bandwidthArgs } = require('./bandwidth');
 const express = require('express');
 const { spawn, spawnSync } = require('child_process');
@@ -796,6 +797,17 @@ app.get('/download/:ticket', (req, res) => {
       res.destroy(error);
     }
   });
+});
+
+let diagnosticsCache;
+let diagnosticsPending;
+app.get('/diagnostics', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!diagnosticsCache || Date.now() - diagnosticsCache.at > 30000) {
+    if (!diagnosticsPending) diagnosticsPending = diagnostics(PYTHON).then(data => { diagnosticsCache = { at: Date.now(), data }; }).finally(() => { diagnosticsPending = null; });
+    await diagnosticsPending;
+  }
+  res.json(diagnosticsCache.data);
 });
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
