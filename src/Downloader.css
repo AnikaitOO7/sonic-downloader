@@ -1317,3 +1317,15 @@
 @media (max-width: 520px) {
   .desktop-library-controls { grid-template-columns: 1fr; }
 }
+
+/* Desktop command deck: shared SONIC visual identity, independent layout. */
+.desktop-brand-wordmark { display:block; width:clamp(170px,24vw,260px); max-width:100%; height:auto; }
+.sonic-app .topbar,.sonic-app .page-content,.sonic-app .page-footer { width:min(1320px,100%); }
+.sonic-app .download-panel,.sonic-app .workspace-panel { border-radius:18px 6px 18px 6px; }
+.sonic-app .hero { animation: desktop-panel-enter .4s ease-out both; }
+.sonic-app .download-panel { animation: desktop-panel-enter .45s .06s ease-out both; }
+.sonic-app .notice,.sonic-app .quality-form { animation: desktop-panel-enter .22s ease-out both; }
+.sonic-app .neon-button:focus-visible,.sonic-app .brand:focus-visible,.sonic-app summary:focus-visible { outline:2px solid #a3fbff; outline-offset:4px; }
+.sonic-app .neon-button:active:not(:disabled) { transform:translateY(1px); }
+@keyframes desktop-panel-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .sonic-app *, .sonic-app *::before,.sonic-app *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }

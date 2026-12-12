@@ -1,3 +1,4 @@
+import sonicWordmark from './logo.svg';
 import { restoreQueue } from './downloads/engine.js';
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
@@ -861,11 +862,7 @@ const Downloader = () => {
 
       <header className="topbar">
         <a className="brand" href="/" aria-label="Sonic Downloader home">
-          <span className="brand-mark">S<span>⚡</span></span>
-          <span className="brand-copy">
-            <strong>SONIC<span>DOWNLOADER</span></strong>
-            <small>MEDIA EXTRACTION SYSTEM</small>
-          </span>
+          <img className="desktop-brand-wordmark" src={sonicWordmark} alt="" />
         </a>
         <div className="system-status"><span className="status-dot" /> LOCAL NODE <span className="status-divider">/</span> ONLINE</div>
       </header>
