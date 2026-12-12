@@ -152,6 +152,7 @@ async function readDownloadEvents(response, onProgress, signal) {
 }
 
 const Downloader = () => {
+  const [diagnosticState, setDiagnosticState] = useState({ status: 'idle' });
   const [mode, setMode] = useState('video');
   const [url, setUrl] = useState('');
   const [desktopRuntime, setDesktopRuntime] = useState(() =>
@@ -512,7 +513,7 @@ const Downloader = () => {
           const streamResponse = await fetch(API_BASE_URL + endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...API_HEADERS },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(preferences.speedLimitKiB ? { ...payload, speedLimitKiB: preferences.speedLimitKiB } : payload),
             signal: controller.signal
           });
           const result = await readDownloadEvents(streamResponse, progress => {
@@ -786,7 +787,7 @@ const Downloader = () => {
           Accept: 'text/event-stream',
           ...API_HEADERS
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(preferences.speedLimitKiB ? { ...payload, speedLimitKiB: preferences.speedLimitKiB } : payload),
         signal: controller.signal
       });
 
@@ -1288,8 +1289,36 @@ const Downloader = () => {
         </section>
 
         <details className="workspace-panel settings-panel">
+          <summary>DIAGNOSTICS CENTRE</summary>
+          <p className="workspace-note">Check backend connectivity and installed media engines. Reports exclude URLs, tokens and file paths.</p>
+          <button type="button" className="neon-button" disabled={diagnosticState.status === 'loading' || !desktopBackendReady} onClick={async () => {
+            setDiagnosticState({ status: 'loading' });
+            try {
+              const { data } = await axios.get(API_BASE_URL + '/diagnostics', { headers: API_HEADERS, timeout: 12000 });
+              setDiagnosticState({ status: 'ready', data });
+            } catch { setDiagnosticState({ status: 'error' }); }
+          }}>CHECK ENGINE HEALTH</button>
+          <div role="status" aria-live="polite">
+            {diagnosticState.status === 'loading' && <p>Checking engines…</p>}
+            {diagnosticState.status === 'error' && <p>Diagnostics unavailable. Check backend connectivity and configuration.</p>}
+            {diagnosticState.status === 'ready' && <><p>Backend connected · Node {diagnosticState.data.node}</p>
+              <p>yt-dlp: {diagnosticState.data.ytDlp.available ? diagnosticState.data.ytDlp.version || 'Available' : 'Unavailable'}</p>
+              <p>FFmpeg: {diagnosticState.data.ffmpeg.available ? diagnosticState.data.ffmpeg.version || 'Available' : 'Unavailable'}</p>
+              <button type="button" className="text-button" onClick={() => {
+                const blob = new Blob([JSON.stringify(diagnosticState.data, null, 2)], { type: 'application/json' });
+                const href = URL.createObjectURL(blob);
+                const link = document.createElement('a'); link.href = href; link.download = 'sonic-diagnostics.json'; link.click();
+                setTimeout(() => URL.revokeObjectURL(href), 1000);
+              }}>EXPORT REPORT</button></>}
+          </div>
+        </details>
+        <details className="workspace-panel settings-panel">
           <summary>SETTINGS & DESKTOP OPTIONS</summary>
           <div className="settings-grid">
+            <label htmlFor="speed-limit">MEDIA SPEED LIMIT (KiB/s)</label>
+            <select id="speed-limit" value={preferences.speedLimitKiB || 0} onChange={event => setPreferences(current => ({ ...current, speedLimitKiB: Number(event.target.value) }))}>
+              {[0, 128, 256, 512, 1024, 2048, 5120, 10240].map(rate => <option key={rate} value={rate}>{rate === 0 ? "Unlimited" : rate + " KiB/s"}</option>)}
+            </select>
             <label htmlFor="default-resolution">DEFAULT VIDEO QUALITY</label>
             <select id="default-resolution" value={preferences.defaultResolution} onChange={event => setPreferences(current => ({ ...current, defaultResolution: event.target.value }))}>
               <option value="480">480p</option>

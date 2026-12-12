@@ -115,6 +115,7 @@ describe('local persistence', () => {
       subtitleLanguage: '--exec'
     })).toEqual({
       defaultResolution: '1080',
+      speedLimitKiB: 0,
       notifications: false,
       outputType: 'video',
       audioFormat: 'mp3',
@@ -130,4 +131,10 @@ describe('local persistence', () => {
     localStorage.setItem(STORAGE_KEYS.queue, '{invalid');
     expect(readStorage(STORAGE_KEYS.queue, [])).toEqual([]);
   });
+});
+
+it('normalizes saved bandwidth limits', () => {
+  expect(normalizePreferences({ speedLimitKiB: 512 }).speedLimitKiB).toBe(512);
+  expect(normalizePreferences({ speedLimitKiB: '512' }).speedLimitKiB).toBe(0);
+  expect(normalizePreferences({ speedLimitKiB: -1 }).speedLimitKiB).toBe(0);
 });
