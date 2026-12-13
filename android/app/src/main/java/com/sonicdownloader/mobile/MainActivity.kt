@@ -337,7 +337,7 @@ class MainActivity : Activity() {
                 )
             } ?: error("This saved file is no longer available.")
             require(details.second == "Download/Sonic/") { "Sonic can only play files from its own library." }
-            val extension = details.first.substringAfterLast('.', "").lowercase()
+            val extension = details.first.replace(Regex(""" \(\d+\)$"""), "").substringAfterLast('.', "").lowercase()
             val audio = extension in setOf("mp3", "m4a", "opus", "ogg", "oga", "wav", "aac", "flac")
             require(audio || extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")) {
                 "This file format is not supported by the Sonic player."

@@ -54,7 +54,7 @@ The APKs are written to `app/build/outputs/apk/debug/`. Use `app-arm64-v8a-debug
 
 ### Latest installable build
 
-The [v1.1.5 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.1.5) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
+The [v1.1.6 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.1.6) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
 
 To install and launch on a connected phone or running emulator:
 

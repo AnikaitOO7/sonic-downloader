@@ -318,6 +318,7 @@ class DirectDownloadService : Service() {
     private fun notification(title: String, text: String, percent: Int? = null): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText(text)
         .setContentIntent(SonicNotifications.open(this, "manager"))
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         .setProgress(100, percent ?: 0, percent == null)
         .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_PROGRESS).build()
 

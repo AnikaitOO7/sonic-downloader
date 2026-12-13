@@ -170,6 +170,7 @@ class TorrentDownloadService : Service() {
         .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("SONIC torrent manager")
         .setContentText(message).setOngoing(true).setOnlyAlertOnce(true)
         .setContentIntent(SonicNotifications.open(this, "torrent"))
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         .setProgress(if (percent == null) 0 else 100, percent ?: 0, false).build()
     private fun sourceName(source: String) = runCatching { UriName.name(source) }.getOrDefault("Torrent")
     override fun onBind(intent: Intent?): IBinder? = null

@@ -1,3 +1,14 @@
+.sonic-app--android .topbar { background: #080c18; }
+.sonic-app--android label[for="managed-download-urls"] { display: block; margin-top: 16px; }
+.sonic-app--android .topbar::before {
+  content: "";
+  position: absolute;
+  inset: auto calc(-1 * var(--mobile-edge)) 100%;
+  height: calc(env(safe-area-inset-top) + 1px);
+  background: #080c18;
+  pointer-events: none;
+}
+.sonic-app--android .app-updater-card { scroll-margin-top: calc(env(safe-area-inset-top) + 78px); }
 .library-tabs, .file-filters, .file-actions {
   display: flex;
   flex-wrap: wrap;

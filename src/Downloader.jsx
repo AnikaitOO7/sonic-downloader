@@ -191,6 +191,7 @@ const Downloader = () => {
   const [pwaInstallHint, setPwaInstallHint] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
+  const [focusUpdater, setFocusUpdater] = useState(false);
   const [managedInput, setManagedInput] = useState('');
   const [managedTasks, setManagedTasks] = useState([]);
   const [torrentInput, setTorrentInput] = useState('');
@@ -1182,9 +1183,7 @@ const Downloader = () => {
       if (target === 'downloads') setLibraryTab('files');
       navigateTo(target === 'update' ? 'settings' : target);
       if (target === 'update') bridge.checkAppUpdate();
-      if (target === 'update' || target === 'settings') {
-        requestAnimationFrame(() => document.querySelector('.app-updater-card')?.scrollIntoView({ block: 'center' }));
-      }
+      setFocusUpdater(target === 'update' || target === 'settings');
     };
     window.addEventListener('sonic-notification', openNotification);
     openNotification();
@@ -1194,6 +1193,15 @@ const Downloader = () => {
   useEffect(() => {
     if (isAndroidApp) window.scrollTo(0, 0);
   }, [activeSection]);
+
+  useEffect(() => {
+    if (!focusUpdater || activeSection !== 'settings' || launchSplashVisible) return;
+    const frame = requestAnimationFrame(() => {
+      document.querySelector('.app-updater-card')?.scrollIntoView({ block: 'center' });
+      setFocusUpdater(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusUpdater, activeSection, launchSplashVisible]);
 
   const useSharedLink = (raw, kind, action) => {
     if (action === 'queue') {

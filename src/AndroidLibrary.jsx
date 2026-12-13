@@ -7,6 +7,8 @@ const categories = ['All', 'Favorites', 'Audio', 'Video', 'Other'];
 let nextRequest = 0;
 
 function fileType(name) {
+  // MediaStore can append a duplicate number after the extension.
+  name = name.replace(/ \(\d+\)$/, '');
   if (/\.(mp3|m4a|opus|ogg|oga|wav|aac|flac)$/i.test(name)) return 'Audio';
   if (/\.(mp4|m4v|mov|webm|mkv|3gp)$/i.test(name)) return 'Video';
   return 'Other';
