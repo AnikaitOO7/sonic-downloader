@@ -4,6 +4,10 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 
 ## Features
 
+- Home shows free device storage and shortcuts to the queue, library, direct files, and torrents. During a media download, tap the progress button to open the active transfer. Tap the SONIC wordmark to return home.
+- Choose Pulse, Dusk, or Mint in **Settings → Appearance**. **Reduce motion** keeps the glow, skips the animated splash, and turns off interface animations.
+- In the media queue, **Move to next** prioritizes a waiting link without interrupting the active transfer. When the queue stops, **Requeue failed** restores failed links to the waiting list. Cancelled items stay cancelled.
+
 - Browser interface for video and SoundCloud audio, including link inspection, original-file downloads, and public-stream audio conversion.
 - YouTube and SoundCloud playlist scanning with item selection and batch queue management.
 - Resolution and frame-rate selection, audio extraction formats, video container selection, and subtitle embedding.

@@ -213,6 +213,12 @@ class MainActivity : Activity() {
         fun takeSharedText(): String = pendingShare.getAndSet("")
 
         @JavascriptInterface
+        fun getStorageSpace(): String = runCatching {
+            val volume = android.os.StatFs(requireNotNull(getExternalFilesDir(null)).absolutePath)
+            JSONObject().put("free", volume.availableBytes).put("total", volume.totalBytes).toString()
+        }.getOrDefault("{}")
+
+        @JavascriptInterface
         fun getAppVersion(): String = this@MainActivity.packageManager
             .getPackageInfo(this@MainActivity.packageName, 0).versionName.orEmpty()
 

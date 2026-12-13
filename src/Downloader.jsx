@@ -3,10 +3,12 @@ import axios from 'axios';
 import AndroidLibrary from './AndroidLibrary.jsx';
 import SharedLinks from './SharedLinks.jsx';
 import AndroidAlerts from './AndroidAlerts.jsx';
+import AndroidHome, { Appearance, loadAppearance, prioritize, requeueFailed } from './AndroidHome.jsx';
 import { deliverDownload } from './platform/download.js';
 import { DEFAULT_PREFERENCES, MAX_QUEUE_ITEMS, STORAGE_KEYS, chooseVideoFormat, createQueueItems, normalizePreferences, parseUrlList, readStorage, writeStorage } from './downloads/workspace.js';
 import './Downloader.css';
 import './AndroidFeatures.css';
+import './AndroidHome.css';
 
 function getDesktopBridge() {
   return typeof window !== 'undefined' ? window.sonicDesktop || null : null;
@@ -191,6 +193,7 @@ const Downloader = () => {
   const [pwaInstallHint, setPwaInstallHint] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
+  const [appearance, setAppearance] = useState(() => isAndroidApp ? loadAppearance() : {});
   const [focusUpdater, setFocusUpdater] = useState(false);
   const [managedInput, setManagedInput] = useState('');
   const [managedTasks, setManagedTasks] = useState([]);
@@ -200,7 +203,7 @@ const Downloader = () => {
   const [managedFilter, setManagedFilter] = useState('all');
   const [managedSchedule, setManagedSchedule] = useState('');
   const [managedMessage, setManagedMessage] = useState('');
-  const [launchSplashVisible, setLaunchSplashVisible] = useState(isAndroidApp);
+  const [launchSplashVisible, setLaunchSplashVisible] = useState(isAndroidApp && !appearance.still);
   const [launchSplashLeaving, setLaunchSplashLeaving] = useState(false);
   const isAppleMobile = typeof navigator !== 'undefined' &&
     (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -241,6 +244,7 @@ const Downloader = () => {
   useEffect(() => {
     if (!isAndroidApp) return undefined;
     const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (appearance.still) return;
     const leaveTimer = window.setTimeout(() => setLaunchSplashLeaving(true), reducedMotion ? 100 : 1120);
     const hideTimer = window.setTimeout(() => setLaunchSplashVisible(false), reducedMotion ? 180 : 1680);
     return () => { window.clearTimeout(leaveTimer); window.clearTimeout(hideTimer); };
@@ -313,6 +317,7 @@ const Downloader = () => {
     normalizePreferences(readStorage(STORAGE_KEYS.preferences, DEFAULT_PREFERENCES))
   );
   const [queueRunning, setQueueRunning] = useState(false);
+  const nextQueued = isAndroidApp ? queue.find(item => item.status === 'queued')?.id : null;
   const [queuePaused, setQueuePaused] = useState(false);
   const [queueNativeSaveOpen, setQueueNativeSaveOpen] = useState(false);
   const [loadingPlaylist, setLoadingPlaylist] = useState(false);
@@ -725,7 +730,7 @@ const Downloader = () => {
         const controller = new AbortController();
         activeControllerRef.current = controller;
         updateQueue(current => current.map(item => item.id === next.id
-          ? { ...item, status: 'downloading', attempts: (item.attempts || 0) + 1, error: '' }
+          ? { ...item, status: 'downloading', progress: 0, stage: '', attempts: (item.attempts || 0) + 1, error: '' }
           : item));
 
         try {
@@ -1236,7 +1241,8 @@ const Downloader = () => {
   const musicCanDownload = Boolean(musicInfo && (musicInfo.downloadAvailable || musicInfo.streamDownloadAvailable));
 
   return (
-    <div className={'sonic-app' + (isAndroidApp ? ' sonic-app--android sonic-app--view-' + activeSection : '')} data-active-section={activeSection}>
+    <div className={'sonic-app' + (isAndroidApp ? ' sonic-app--android sonic-app--view-' + activeSection : '')} data-active-section={activeSection}
+      data-glow={appearance.glow} data-still={appearance.still || undefined}>
       {isAndroidApp && !launchSplashVisible && <SharedLinks mediaBusy={loadingDownload || loadingInfo || loadingPlaylist}
         hasSource={Boolean(url)} hasTorrent={Boolean(torrentInput)} onUse={useSharedLink} />}
       {launchSplashVisible && <div className={'launch-splash' + (launchSplashLeaving ? ' launch-splash--leaving' : '')} aria-hidden="true">
@@ -1254,7 +1260,8 @@ const Downloader = () => {
       <div className="ambient ambient--violet" aria-hidden="true" />
 
       <header className="topbar">
-        <a className="brand" href="/" aria-label="SONIC — The Ultimate Manager home">
+        <a className="brand" href="/" aria-label="SONIC — The Ultimate Manager home"
+          onClick={isAndroidApp ? event => { event.preventDefault(); navigateTo('home'); } : undefined}>
           <img className="brand-wordmark" src="./sonic-wordmark.svg" alt="SONIC — The Ultimate Manager" />
           <span className="brand-orbit" aria-hidden="true"><i /></span>
         </a>
@@ -1294,14 +1301,14 @@ const Downloader = () => {
 
       <main className="page-content">
         <section className="hero" id="home">
+          {isAndroidApp ? activeSection === 'home' && !launchSplashVisible && (
+            <AndroidHome navigate={navigateTo} queue={queue} paused={queuePaused}
+              progress={loadingDownload ? downloadProgress : null} formatBytes={formatBytes} />
+          ) : <>
           <div className="eyebrow"><span className="eyebrow-line" /> YOUR ALL-IN-ONE DOWNLOAD COMMAND DECK <span className="eyebrow-index">SYS // 001</span></div>
           <h1>OWN YOUR<br /><span>MEDIA FLOW.</span></h1>
           <p className="hero-copy">Meet SONIC — The Ultimate Manager. Video, music, browser-captured files, torrents and playback in one cyberpunk workspace.</p>
-          {isAndroidApp && <div className="home-console">
-            <div className="home-console-orbit" aria-hidden="true"><span /><span /><b>SONIC</b></div>
-            <div className="home-console-copy"><span className="panel-kicker">SONIC CORE / READY</span><strong>All your downloads, under control.</strong><small>{queue.filter(item => item.status === 'queued').length} in queue <i>·</i> {history.length} recent downloads</small></div>
-            <button type="button" className="neon-button neon-button--primary" onClick={() => navigateTo('source')}>OPEN DOWNLOAD DECK <span aria-hidden="true">↗</span></button>
-          </div>}
+          </>}
           <div className="home-support" aria-label="Support and project links">
             <a href="https://github.com/KRISHBHADWAL/sonic-downloader"><span className="support-icon" aria-hidden="true">⌘</span><span><strong>SONIC ON GITHUB</strong><small>Explore the code · star the project</small></span><i aria-hidden="true">↗</i></a>
             <a href="https://github.com/KRISHBHADWAL/sonic-downloader/issues/new"><span className="support-icon support-icon--pink" aria-hidden="true">✦</span><span><strong>SUPPORT &amp; FEEDBACK</strong><small>Report a problem or suggest an improvement</small></span><i aria-hidden="true">↗</i></a>
@@ -1702,6 +1709,9 @@ const Downloader = () => {
               disabled={!queueRunning || queueNativeSaveOpen}
             >{queueNativeSaveOpen ? 'NATIVE SAVE IN PROGRESS' : 'CANCEL CURRENT'}</button>
             <button type="button" className="text-button" onClick={() => updateQueue(current => current.filter(item => item.status !== 'completed'))}>CLEAR COMPLETED</button>
+            {isAndroidApp && queue.some(item => item.status === 'failed') &&
+              <button type="button" className="text-button" disabled={queueRunning}
+                onClick={() => updateQueue(requeueFailed)}>REQUEUE FAILED</button>}
           </div>
           <div className="queue-list">
             {queue.length ? queue.map(item => (
@@ -1729,6 +1739,9 @@ const Downloader = () => {
                   {item.error && <small className="queue-error">{item.error}</small>}
                 </div>
                 <div className="queue-item-actions">
+                  {isAndroidApp && item.status === 'queued' && (item.id === nextQueued
+                    ? <span className="next-up">UP NEXT</span>
+                    : <button type="button" className="text-button" onClick={() => updateQueue(current => prioritize(current, item.id))}>MOVE TO NEXT</button>)}
                   {item.status === 'downloading' && <>
                     <button
                       type="button"
@@ -1887,6 +1900,7 @@ const Downloader = () => {
             </div>
             )}
             {isAndroidApp && <>
+              <Appearance value={appearance} onChange={setAppearance} />
               <AndroidAlerts ready={!launchSplashVisible} completion={Boolean(preferences.notifications)} onCompletion={enableNotifications} />
               <label htmlFor="android-engine-update">ON-DEVICE YT-DLP ENGINE</label>
               <button id="android-engine-update" className="neon-button neon-button--primary" type="button" onClick={updateMediaEngine} disabled={engineUpdating}>
