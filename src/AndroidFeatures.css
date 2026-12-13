@@ -1,0 +1,125 @@
+.library-tabs, .file-filters, .file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.library-tabs {
+  padding: 4px;
+  margin-bottom: 20px;
+  border-radius: 14px;
+  background: #070d1d;
+  border: 1px solid #203348;
+}
+.library-tabs button, .file-filters button, .file-star {
+  color: #a9bed3;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 650;
+  transition: background-color .18s, color .18s, transform .18s;
+}
+.library-tabs button { flex: 1; }
+.file-filters button { padding: 0 10px; min-height: 40px; font-size: 12px; }
+.library-tabs button[aria-pressed=true], .file-filters button[aria-pressed=true] {
+  color: #a7faff;
+  border-color: #32627a;
+  background: #103043;
+}
+.phone-library .desktop-library-controls { grid-template-columns: minmax(0, 1fr) minmax(110px, 36%); }
+.phone-library .desktop-library-controls :is(input, select) { min-height: 46px; font-size: 13px; border-radius: 10px; }
+.phone-library .workspace-heading, .shared-links .workspace-heading { flex-wrap: wrap; margin-bottom: 12px; }
+.file-summary, .phone-file small, .phone-alerts small, .shared-links p, .shared-links small {
+  color: #a1b3cd;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.file-summary { padding: 12px 0; }
+.phone-file, .shared-links article { padding: 16px 0 10px; border-top: 1px solid #203047; }
+.phone-file-info {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 44px;
+  gap: 10px;
+  align-items: center;
+}
+.phone-file-info strong, .shared-links strong {
+  display: block;
+  color: #eef7ff;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.file-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px 4px;
+  color: #b7aaff;
+  background: #241e41;
+}
+.file-mark[data-kind=Audio] { color: #ff9add; background: #3a1c39; }
+.file-mark[data-kind=Video] { color: #70ebff; background: #0e2e40; }
+.file-star { font-size: 24px; }
+.file-star[aria-pressed=true] { color: #ffd68f; text-shadow: 0 0 12px #f7a26277; }
+.file-actions { justify-content: space-between; margin-top: 10px; font-size: 13px; color: #ffc2d1; }
+.file-actions .text-button, .phone-library .text-button, .phone-alerts .text-button, .shared-links .text-button {
+  min-height: 44px;
+  font-size: 11px;
+  letter-spacing: .05em;
+  white-space: normal;
+}
+.shared-links {
+  width: min(440px, calc(100vw - 32px));
+  max-height: 76vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: #f0f9ff;
+  background: linear-gradient(145deg, #102339, #0d1022 58%);
+  padding: 20px;
+  border: 1px solid #356889;
+  border-radius: 22px 8px;
+}
+.shared-links::backdrop { background: #030613cc; }
+.shared-links p { margin-block: 8px; max-height: 7em; overflow-y: auto; }
+.shared-links .file-actions { justify-content: start; gap: 14px; }
+.phone-alerts {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  background: #0c1629;
+  border: 1px solid #233d56;
+  border-radius: 14px 6px;
+}
+.phone-alerts label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 10px;
+  color: #e7f2ff;
+  font-size: 14px;
+  font-weight: 600;
+  border-bottom: 1px solid #203047;
+}
+.phone-alerts label small { display: block; margin-top: 4px; font-weight: 400; }
+.phone-alerts input { flex: 0 0 21px; width: 21px; height: 21px; accent-color: #65f2ff; }
+.phone-alerts .text-button { text-align: left; }
+.sonic-app--android .app-updater-progress { height: 18px; }
+.sonic-app--android .app-updater-progress small { inset: 1px 8px auto auto; font-size: 11px; }
+.sonic-app--android .app-updater-actions .neon-button { min-height: 48px; font-size: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .shared-links[open] { animation: share-in .22s ease-out both; }
+  .file-star:active, .file-filters button:active, .library-tabs button:active { transform: scale(.94); }
+}
+@keyframes share-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 360px) {
+  .phone-library .desktop-library-controls { grid-template-columns: 1fr; }
+  .phone-file-info { grid-template-columns: minmax(0, 1fr) 44px; }
+  .file-mark { display: none; }
+}

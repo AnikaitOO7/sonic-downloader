@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentValues
+import android.content.ClipData
 import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
@@ -29,11 +30,16 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import java.util.Date
 import org.json.JSONArray
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var api: LocalApiServer
     private lateinit var appUpdater: AppUpdater
+    private val pendingShare = AtomicReference("")
+    private val notificationTarget = AtomicReference("")
+    private val libraryWorker = Executors.newSingleThreadExecutor()
     private var updateReceiverRegistered = false
     private val updateResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -46,6 +52,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receiveIntent(intent)
+        runCatching { SonicNotifications.initialize(this) }
         window.statusBarColor = android.graphics.Color.rgb(9, 14, 24)
         window.navigationBarColor = android.graphics.Color.rgb(9, 14, 24)
         try {
@@ -97,6 +105,27 @@ class MainActivity : Activity() {
         updateReceiverRegistered = true
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveIntent(intent)
+    }
+
+    private fun receiveIntent(intent: Intent) {
+        if (intent.action == SonicNotifications.VIEW) {
+            val screen = intent.getStringExtra("screen") ?: return
+            if (screen !in SonicNotifications.targets) return
+            notificationTarget.set(screen)
+            if (::webView.isInitialized) webView.evaluateJavascript("window.dispatchEvent(new Event('sonic-notification'))", null)
+            return
+        }
+        if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(32768)?.toString() ?: return
+        pendingShare.updateAndGet { previous -> (previous + "\n" + text).takeLast(65536) }
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('sonic-share'))", null)
+        }
+    }
+
     private fun dispatchAppUpdateEvent(event: JSONObject) {
         if (!::webView.isInitialized || isFinishing || isDestroyed) return
         val serialized = JSONObject.quote(event.toString())
@@ -116,11 +145,19 @@ class MainActivity : Activity() {
         return true
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == 741 && ::webView.isInitialized) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('sonic-alert-permission'))", null)
+        }
+    }
+
     override fun onBackPressed() {
         if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
+        libraryWorker.shutdownNow()
         if (updateReceiverRegistered) unregisterReceiver(updateResultReceiver)
         if (::appUpdater.isInitialized) appUpdater.close()
         if (::webView.isInitialized) webView.destroy()
@@ -129,6 +166,52 @@ class MainActivity : Activity() {
     }
 
     private inner class AndroidDownloads(private val localApi: LocalApiServer) {
+        @JavascriptInterface
+        fun takeNotificationTarget(): String = notificationTarget.getAndSet("")
+
+        @JavascriptInterface
+        fun notificationSettings(): String {
+            val prefs = SonicNotifications.prefs(this@MainActivity)
+            val manager = getSystemService(NotificationManager::class.java)
+            return JSONObject().put("allowed", manager.areNotificationsEnabled())
+                .put("updates", prefs.getBoolean("updates", true))
+                .put("progress", prefs.getBoolean("progress", true)).toString()
+        }
+
+        @JavascriptInterface
+        fun setNotificationOption(option: String, enabled: Boolean): Boolean {
+            if (option != "updates" && option != "progress") return false
+            val context = this@MainActivity
+            val prefs = SonicNotifications.prefs(context)
+            prefs.edit().putBoolean(option, enabled).apply()
+            if (option == "progress" && !enabled) DownloadProgress.clearAll(context)
+            if (option == "updates" && !runCatching { SonicNotifications.schedule(context) }.getOrDefault(false)) {
+                prefs.edit().putBoolean(option, !enabled).apply()
+                return false
+            }
+            if (enabled) requestNotifications()
+            return true
+        }
+
+        @JavascriptInterface
+        fun openNotificationSettings() {
+            runOnUiThread {
+                startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        }
+
+        @JavascriptInterface
+        fun promptForAlertsOnce() {
+            val prefs = SonicNotifications.prefs(this@MainActivity)
+            if (prefs.getBoolean("prompted", false)) return
+            prefs.edit().putBoolean("prompted", true).apply()
+            if (prefs.getBoolean("progress", true) || prefs.getBoolean("updates", true)) requestNotifications()
+        }
+
+        @JavascriptInterface
+        fun takeSharedText(): String = pendingShare.getAndSet("")
+
         @JavascriptInterface
         fun getAppVersion(): String = this@MainActivity.packageManager
             .getPackageInfo(this@MainActivity.packageName, 0).versionName.orEmpty()
@@ -166,19 +249,35 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("sonic-downloads", "SONIC downloads", NotificationManager.IMPORTANCE_DEFAULT))
             val notification = NotificationCompat.Builder(this@MainActivity, "sonic-downloads")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle(title).setContentText(message).setAutoCancel(true).build()
+                .setContentTitle(title).setContentText(message).setAutoCancel(true)
+                .setContentIntent(SonicNotifications.open(this@MainActivity, "downloads")).build()
             manager.notify(System.currentTimeMillis().toInt(), notification)
             true
         }.getOrDefault(false)
 
         @JavascriptInterface
-        fun listSavedDownloads(): String = runCatching {
+        fun refreshLibrary(requestId: Int) {
+            libraryWorker.execute {
+                val result = runCatching { listSavedDownloads() }.getOrNull()
+                val payload = JSONObject().put("requestId", requestId).put("files", result)
+                val encoded = JSONObject.quote(payload.toString())
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('sonic-library', { detail: JSON.parse($encoded) }))", null
+                    )
+                }
+            }
+        }
+
+        private fun listSavedDownloads(): JSONArray {
             val rows = JSONArray()
             val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
                 MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.RELATIVE_PATH)
             val cursor = contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection,
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf("Download/Sonic/"), "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")
-            cursor?.use {
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
+                arrayOf("Download/Sonic/"), "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")
+            requireNotNull(cursor).use {
                 while (it.moveToNext()) {
                     val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
                     val name = it.getString(it.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)) ?: "media"
@@ -189,13 +288,38 @@ class MainActivity : Activity() {
                         .put("savedAt", Date(modified * 1000).toInstant().toString()).put("exists", true))
                 }
             }
-            rows.toString()
-        }.getOrDefault("[]")
+            return rows
+        }
+
+        private fun libraryUri(id: String): Uri {
+            val row = id.substringAfterLast('/').toLong()
+            require(row > 0)
+            val uri = listOf(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY))
+                .map { ContentUris.withAppendedId(it, row) }.first { it.toString() == id }
+            val columns = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.IS_PENDING)
+            require(contentResolver.query(uri, columns, null, null, null)?.use {
+                it.moveToFirst() && it.getString(0) == "Download/Sonic/" && it.getInt(1) == 0
+            } == true) { "File unavailable in Downloads/Sonic." }
+            return uri
+        }
+
+        @JavascriptInterface
+        fun shareSavedDownload(id: String): Boolean = runCatching {
+            val uri = libraryUri(id)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = contentResolver.getType(uri) ?: "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri("SONIC", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "Share file"))
+            true
+        }.getOrDefault(false)
 
         @JavascriptInterface
         fun openSavedDownload(id: String): Boolean = runCatching {
-            val uri = Uri.parse(id)
-            require(uri.scheme == "content")
+            val uri = libraryUri(id)
             val mime = contentResolver.getType(uri) ?: "*/*"
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
             true
@@ -282,8 +406,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun deleteSavedDownload(id: String): String = runCatching {
-            val uri = Uri.parse(id)
-            require(uri.scheme == "content")
+            val uri = libraryUri(id)
             val deleted = contentResolver.delete(uri, null, null) > 0
             JSONObject().put("cancelled", !deleted).put("fileMissing", !deleted).toString()
         }.getOrElse { JSONObject().put("cancelled", true).put("error", it.message ?: "Could not delete the file.").toString() }

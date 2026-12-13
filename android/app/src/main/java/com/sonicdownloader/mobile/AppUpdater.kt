@@ -25,14 +25,7 @@ internal class AppUpdater(
     private val activity: Activity,
     private val emit: (JSONObject) -> Unit
 ) {
-    private data class Candidate(
-        val version: String,
-        val downloadUrl: String,
-        val sha256: String,
-        val size: Long,
-        val releaseUrl: String
-    )
-
+    private var updateProgress: DownloadProgress? = null
     private val executor = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
     @Volatile private var candidate: Candidate? = null
@@ -43,11 +36,11 @@ internal class AppUpdater(
         emitEvent("check-start", message = "Checking the latest SONIC release…")
         executor.execute {
             try {
-                val latest = fetchCandidate()
+                val latest = ReleaseFeed.fetchCandidate(activity)
                 if (latest == null) {
                     candidate = null
                     downloadedApk = null
-                    emitEvent("up-to-date", version = installedVersion(), message = "SONIC is up to date.")
+                    emitEvent("up-to-date", version = ReleaseFeed.installedVersion(activity), message = "SONIC is up to date.")
                 } else {
                     candidate = latest
                     downloadedApk = null
@@ -70,6 +63,7 @@ internal class AppUpdater(
     fun download() {
         val update = candidate
         if (update == null || !busy.compareAndSet(false, true)) return
+        updateProgress = DownloadProgress(activity, "settings", "SONIC app update")
         emitEvent("download-start", version = update.version, message = "Downloading and verifying the update…")
         executor.execute {
             try {
@@ -144,53 +138,12 @@ internal class AppUpdater(
     }
 
     fun close() {
+        updateProgress?.clear()
         executor.shutdownNow()
     }
 
-    private fun fetchCandidate(): Candidate? {
-        val connection = (URL(RELEASE_API).openConnection() as HttpsURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "SONIC-Android-Updater")
-        }
-        val release = try {
-            require(connection.responseCode == HttpURLConnection.HTTP_OK) { "GitHub could not provide the latest SONIC release (HTTP ${connection.responseCode})." }
-            connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
-        } finally {
-            connection.disconnect()
-        }
-        require(!release.optBoolean("draft") && !release.optBoolean("prerelease")) { "The latest SONIC release is not a stable release." }
-        val tag = release.optString("tag_name")
-        val version = tag.removePrefix("v")
-        require(VERSION_PATTERN.matches(version)) { "The release has an unsupported version format." }
-        if (compareVersions(version, installedVersion()) <= 0) return null
-
-        val abi = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { supportedAbi ->
-            when (supportedAbi) {
-                "arm64-v8a" -> "arm64"
-                "x86_64" -> "x86_64"
-                else -> null
-            }
-        } ?: error("This phone's processor is not supported by the available SONIC APKs.")
-        val assetName = "SONIC-Android-$abi-$tag.apk"
-        val assets = release.optJSONArray("assets") ?: error("The latest release does not include Android builds.")
-        val asset = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
-            .firstOrNull { it.optString("name") == assetName }
-            ?: error("There is no SONIC APK for this phone's $abi processor.")
-        val assetUrl = URL(asset.optString("browser_download_url"))
-        require(assetUrl.protocol == "https" && assetUrl.host == "github.com") { "The release APK URL is not trusted." }
-        val digest = asset.optString("digest").removePrefix("sha256:").lowercase()
-        require(SHA256_PATTERN.matches(digest)) { "GitHub did not provide a valid APK checksum." }
-        val size = asset.optLong("size", -1)
-        require(size in 1..MAX_APK_BYTES) { "The release APK has an invalid or unusually large file size." }
-        return Candidate(version, assetUrl.toString(), digest, size, release.optString("html_url"))
-    }
-
     private fun downloadAndVerify(update: Candidate): File {
-        val tempFile = File(activity.cacheDir, "sonic-update-${update.version}.apk.part")
+        val tempFile = File(activity.cacheDir, "sonic-update-${update.version}.part.apk")
         val apkFile = File(activity.cacheDir, "sonic-update-${update.version}.apk")
         tempFile.delete()
         val connection = (URL(update.downloadUrl).openConnection() as HttpsURLConnection).apply {
@@ -204,6 +157,7 @@ internal class AppUpdater(
         val digest = MessageDigest.getInstance("SHA-256")
         try {
             require(connection.responseCode == HttpURLConnection.HTTP_OK) { "GitHub could not download the update (HTTP ${connection.responseCode})." }
+            require(connection.url.protocol == "https") { "Update requires HTTPS." }
             val finalHost = connection.url.host.lowercase()
             require(finalHost == "github.com" || finalHost.endsWith(".githubusercontent.com")) { "The update download redirected to an untrusted host." }
             val declaredLength = connection.contentLengthLong
@@ -215,10 +169,11 @@ internal class AppUpdater(
                 FileOutputStream(tempFile).buffered().use { output ->
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                     while (true) {
+                        if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        require(total <= MAX_APK_BYTES && total <= update.size) { "The update download exceeded its expected size." }
+                        require(total <= update.size) { "The update download exceeded its expected size." }
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                         val progress = ((total * 100) / update.size).toInt().coerceIn(0, 99)
@@ -274,6 +229,10 @@ internal class AppUpdater(
         progress?.let { event.put("progress", it) }
         releaseUrl?.let { event.put("releaseUrl", it) }
         size?.let { event.put("size", it) }
+        when (type) {
+            "download-start", "download-progress" -> updateProgress?.show(progress ?: 0, "Downloading SONIC $version")
+            "download-ready", "error" -> updateProgress?.clear()
+        }
         activity.runOnUiThread { emit(event) }
     }
 
@@ -281,6 +240,64 @@ internal class AppUpdater(
         .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     private fun String.hexToBytes(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+}
+
+internal data class Candidate(
+    val version: String,
+    val downloadUrl: String,
+    val sha256: String,
+    val size: Long,
+    val releaseUrl: String
+)
+
+internal object ReleaseFeed {
+    private const val RELEASE_API = "https://api.github.com/repos/KRISHBHADWAL/sonic-downloader/releases/latest"
+    private const val MAX_APK_BYTES = 500L * 1024L * 1024L
+    private val VERSION_PATTERN = Regex("\\d+\\.\\d+\\.\\d+")
+    private val SHA256_PATTERN = Regex("[a-f0-9]{64}")
+
+    fun fetchCandidate(context: Context): Candidate? {
+        val connection = (URL(RELEASE_API).openConnection() as HttpsURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            requestMethod = "GET"
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "SONIC-Android-Updater")
+        }
+        val release = try {
+            require(connection.responseCode == HttpURLConnection.HTTP_OK) { "GitHub could not provide the latest SONIC release (HTTP ${connection.responseCode})." }
+            connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+        } finally {
+            connection.disconnect()
+        }
+        require(!release.optBoolean("draft") && !release.optBoolean("prerelease")) { "The latest SONIC release is not a stable release." }
+        val tag = release.optString("tag_name")
+        val version = tag.removePrefix("v")
+        require(VERSION_PATTERN.matches(version)) { "The release has an unsupported version format." }
+        if (compareVersions(version, installedVersion(context)) <= 0) return null
+
+        val abi = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { supportedAbi ->
+            when (supportedAbi) {
+                "arm64-v8a" -> "arm64"
+                "x86_64" -> "x86_64"
+                else -> null
+            }
+        } ?: error("This phone's processor is not supported by the available SONIC APKs.")
+        val assetName = "SONIC-Android-$abi-$tag.apk"
+        val assets = release.optJSONArray("assets") ?: error("The latest release does not include Android builds.")
+        val asset = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+            .firstOrNull { it.optString("name") == assetName }
+            ?: error("There is no SONIC APK for this phone's $abi processor.")
+        val assetUrl = URL(asset.optString("browser_download_url"))
+        require(assetUrl.protocol == "https" && assetUrl.host == "github.com") { "The release APK URL is not trusted." }
+        val digest = asset.optString("digest").removePrefix("sha256:").lowercase()
+        require(SHA256_PATTERN.matches(digest)) { "GitHub did not provide a valid APK checksum." }
+        val size = asset.optLong("size", -1)
+        require(size in 1..MAX_APK_BYTES) { "The release APK has an invalid or unusually large file size." }
+        return Candidate(version, assetUrl.toString(), digest, size, release.optString("html_url"))
+    }
 
     private fun compareVersions(left: String, right: String): Int {
         val a = left.split('.').map(String::toInt)
@@ -293,15 +310,9 @@ internal class AppUpdater(
     }
 
     @Suppress("DEPRECATION")
-    private fun installedVersion(): String = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+    fun installedVersion(context: Context): String = context.packageManager.getPackageInfo(context.packageName, 0).versionName
         ?: error("Could not read the installed SONIC version.")
 
-    companion object {
-        private const val RELEASE_API = "https://api.github.com/repos/KRISHBHADWAL/sonic-downloader/releases/latest"
-        private const val MAX_APK_BYTES = 500L * 1024L * 1024L
-        private val VERSION_PATTERN = Regex("\\d+\\.\\d+\\.\\d+")
-        private val SHA256_PATTERN = Regex("[a-f0-9]{64}")
-    }
 }
 
 class AppUpdateInstallReceiver : BroadcastReceiver() {

@@ -47,6 +47,7 @@ class TorrentDownloadService : Service() {
     private val updates = Executors.newSingleThreadScheduledExecutor()
     private val handles = ConcurrentHashMap<String, TorrentHandle>()
     private var session: SessionManager? = null
+    @Volatile private var lastStart = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -63,6 +64,7 @@ class TorrentDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         val id = intent?.getStringExtra(EXTRA_ID)
         when (intent?.action) {
             ACTION_ADD -> { val source = intent.getStringExtra(EXTRA_SOURCE).orEmpty(); if (source.isNotBlank()) { val task = TorrentTask(UUID.randomUUID().toString(), source, sourceName(source), "queued", 0); TorrentTaskStore.put(this, task); io.execute { addTask(task) } } }
@@ -114,17 +116,43 @@ class TorrentDownloadService : Service() {
     }
 
     private fun refreshProgress() {
+        val started = lastStart
+        val snapshot = TorrentTaskStore.list(this).associateBy { it.id }
         handles.forEach { (id, handle) -> runCatching {
-            val previous = TorrentTaskStore.list(this).firstOrNull { it.id == id } ?: return@runCatching
-            if (previous.status == "completed") return@runCatching
+            val previous = snapshot[id] ?: return@runCatching
+            if (previous.status != "downloading") return@runCatching
             val status = handle.status()
             val progress = (status.progress() * 100).toInt().coerceIn(0, 100)
             val finished = progress >= 100
-            TorrentTaskStore.put(this, previous.copy(name = status.name().ifBlank { previous.name }, status = if (finished) "completed" else previous.status, progress = progress))
+            val updated = previous.copy(name = status.name().ifBlank { previous.name }, status = if (finished) "completed" else previous.status, progress = progress)
+            if (previous != updated) synchronized(TorrentTaskStore) {
+                if (TorrentTaskStore.list(this).none { it == previous }) return@runCatching
+                TorrentTaskStore.put(this, updated)
+            }
             if (finished) exportFiles(File(filesDir, "torrent-downloads/$id"))
         } }
-        val running = TorrentTaskStore.list(this).count { it.status == "downloading" }
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION, notification("$running torrent download(s) active"))
+        val tasks = TorrentTaskStore.list(this)
+        val running = tasks.filter { it.status == "downloading" }
+        if (started != 0 && running.isEmpty() && tasks.none { it.status == "queued" }) {
+            // Let any pending resume or add command finish before releasing the foreground service.
+            io.execute {
+                if (TorrentTaskStore.list(this).none { it.status == "downloading" || it.status == "queued" }) {
+                    stopSelfResult(started)
+                }
+            }
+            return
+        }
+        val percent = running.takeIf { it.isNotEmpty() }?.map { it.progress }?.average()?.toInt()
+        val message = when {
+            running.size == 1 -> "${running.first().progress}% · ${running.first().name}"
+            running.size > 1 -> "${running.size} active · $percent% average"
+            tasks.any { it.status == "queued" } -> "Preparing torrent"
+            else -> "No active transfers"
+        }
+        if (message != lastMessage) {
+            lastMessage = message
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION, notification(message, percent))
+        }
     }
 
     private fun exportFiles(root: File) {
@@ -137,7 +165,12 @@ class TorrentDownloadService : Service() {
         } }
     }
 
-    private fun notification(message: String) = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("SONIC torrent manager").setContentText(message).setOngoing(true).build()
+    private var lastMessage = ""
+    private fun notification(message: String, percent: Int? = null) = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("SONIC torrent manager")
+        .setContentText(message).setOngoing(true).setOnlyAlertOnce(true)
+        .setContentIntent(SonicNotifications.open(this, "torrent"))
+        .setProgress(if (percent == null) 0 else 100, percent ?: 0, false).build()
     private fun sourceName(source: String) = runCatching { UriName.name(source) }.getOrDefault("Torrent")
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() { updates.shutdownNow(); io.shutdownNow(); session?.stop(); super.onDestroy() }

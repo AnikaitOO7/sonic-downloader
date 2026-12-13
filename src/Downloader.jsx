@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
+import AndroidLibrary from './AndroidLibrary.jsx';
+import SharedLinks from './SharedLinks.jsx';
+import AndroidAlerts from './AndroidAlerts.jsx';
 import { deliverDownload } from './platform/download.js';
 import { DEFAULT_PREFERENCES, MAX_QUEUE_ITEMS, STORAGE_KEYS, chooseVideoFormat, createQueueItems, normalizePreferences, parseUrlList, readStorage, writeStorage } from './downloads/workspace.js';
 import './Downloader.css';
+import './AndroidFeatures.css';
 
 function getDesktopBridge() {
   return typeof window !== 'undefined' ? window.sonicDesktop || null : null;
@@ -78,10 +82,6 @@ function safeImageUrl(value) {
   } catch {
     return '';
   }
-}
-
-function isPlayableMediaFilename(value) {
-  return typeof value === 'string' && /\.(mp4|m4v|mov|webm|mkv|3gp|mp3|m4a|opus|ogg|oga|wav|aac|flac)$/i.test(value);
 }
 
 function formatBytes(bytes) {
@@ -182,6 +182,7 @@ const Downloader = () => {
   const [desktopRuntime, setDesktopRuntime] = useState(() =>
     typeof window !== 'undefined' && window.sonicDesktop ? window.sonicDesktop.runtime : null
   );
+  const [libraryTab, setLibraryTab] = useState('files');
   const [desktopLibrary, setDesktopLibrary] = useState([]);
   const [desktopLibrarySearch, setDesktopLibrarySearch] = useState('');
   const [desktopLibrarySort, setDesktopLibrarySort] = useState('newest');
@@ -212,8 +213,7 @@ const Downloader = () => {
   const desktopBridge = getDesktopBridge();
   const API_BASE_URL = (desktopBridge && desktopBridge.apiBaseUrl) || DEFAULT_API_BASE_URL;
   const API_TOKEN_VALUE = desktopApiToken || browserApiToken;
-  const androidApiToken = isAndroidApp && typeof window.sonicAndroidDownloads.getApiToken === 'function'
-    ? window.sonicAndroidDownloads.getApiToken() : '';
+  const [androidApiToken] = useState(() => getAndroidBridge()?.getApiToken?.() || '');
   const API_HEADERS = API_TOKEN_VALUE || androidApiToken
     ? { 'X-Sonic-API-Token': API_TOKEN_VALUE || androidApiToken } : {};
   const desktopApiReady = !isDesktop || desktopApiConfigReady;
@@ -331,16 +331,6 @@ const Downloader = () => {
   const playlistControllerRef = useRef(null);
 
   const refreshDesktopLibrary = async () => {
-    const android = getAndroidBridge();
-    if (android && typeof android.listSavedDownloads === 'function') {
-      try {
-        const items = JSON.parse(android.listSavedDownloads());
-        if (componentMountedRef.current) setDesktopLibrary(Array.isArray(items) ? items : []);
-      } catch {
-        if (componentMountedRef.current) setDesktopLibrary([]);
-      }
-      return;
-    }
     const bridge = typeof window !== 'undefined' ? window.sonicDesktop : null;
     if (!bridge || typeof bridge.listSavedDownloads !== 'function') return;
     try {
@@ -348,17 +338,6 @@ const Downloader = () => {
       if (componentMountedRef.current) setDesktopLibrary(Array.isArray(items) ? items : []);
     } catch {
       if (componentMountedRef.current) setDesktopLibrary([]);
-    }
-  };
-
-  const playSavedMedia = item => {
-    const android = getAndroidBridge();
-    if (!android || typeof android.playSavedDownload !== 'function') return;
-    try {
-      if (!android.playSavedDownload(item.id)) throw new Error('Sonic could not open this media file. Check that it is still saved in Downloads/Sonic.');
-    } catch (error) {
-      setVariant('warning');
-      setMessage(error && error.message ? error.message : 'Sonic could not play this file.');
     }
   };
 
@@ -393,7 +372,7 @@ const Downloader = () => {
 
   useEffect(() => {
     componentMountedRef.current = true;
-    refreshDesktopLibrary();
+    if (!isAndroidApp) refreshDesktopLibrary();
     return () => {
       componentMountedRef.current = false;
       queueStopRequestedRef.current = true;
@@ -440,26 +419,38 @@ const Downloader = () => {
     writeStorage(STORAGE_KEYS.queue, queue);
   }, [queue]);
 
-  const refreshManagedDownloads = () => {
+  const lastLists = useRef({});
+  const refreshList = (name, setter) => {
     const bridge = getAndroidBridge();
-    if (!bridge || typeof bridge.listManagedDownloads !== 'function') return;
-    try { setManagedTasks(JSON.parse(bridge.listManagedDownloads()) || []); }
-    catch { setManagedTasks([]); }
+    if (document.hidden || !bridge?.[name]) return;
+    try {
+      const raw = bridge[name]();
+      if (lastLists.current[name] === raw) return;
+      const items = JSON.parse(raw);
+      if (!Array.isArray(items)) return;
+      lastLists.current[name] = raw;
+      setter(items);
+    } catch { /* Keep the last snapshot until the next refresh. */ }
   };
-
-  const refreshTorrents = () => {
-    const bridge = getAndroidBridge();
-    if (!bridge || typeof bridge.listTorrents !== 'function') return;
-    try { setTorrentTasks(JSON.parse(bridge.listTorrents()) || []); }
-    catch { setTorrentTasks([]); }
-  };
+  const refreshManagedDownloads = () => refreshList('listManagedDownloads', setManagedTasks);
+  const refreshTorrents = () => refreshList('listTorrents', setTorrentTasks);
 
   useEffect(() => {
-    if (!isAndroidApp || !['manager', 'torrent'].includes(activeSection)) return undefined;
-    refreshManagedDownloads();
-    refreshTorrents();
-    const timer = window.setInterval(() => { refreshManagedDownloads(); refreshTorrents(); }, 1000);
-    return () => window.clearInterval(timer);
+    if (!isAndroidApp || !['manager', 'torrent'].includes(activeSection)) return;
+    const refresh = activeSection === 'manager' ? refreshManagedDownloads : refreshTorrents;
+    let timer;
+    function sync() {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      refresh();
+      timer = window.setInterval(refresh, 1000);
+    }
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [activeSection]);
 
   const addManagedDownloads = () => {
@@ -471,8 +462,6 @@ const Downloader = () => {
       setManagedMessage('Add up to 40 direct links at a time.');
       return;
     }
-    const bridgeForPermission = getAndroidBridge();
-    if (bridgeForPermission && typeof bridgeForPermission.requestNotifications === 'function') bridgeForPermission.requestNotifications();
     const scheduledAt = managedSchedule ? new Date(managedSchedule).getTime() : 0;
     let added = 0;
     const errors = [];
@@ -497,7 +486,7 @@ const Downloader = () => {
       setManagedMessage('There are no links in the clipboard.');
       return;
     }
-    setManagedInput(current => current ? current + '\\n' + clipboard : clipboard);
+    setManagedInput(current => current ? current + '\n' + clipboard : clipboard);
   };
 
   const manageDirectDownload = (id, action) => {
@@ -788,6 +777,10 @@ const Downloader = () => {
             }
           }
 
+          if (isAndroidApp) {
+            payload.queued = true;
+            payload.notificationTitle = infoResponse.data.title || infoResponse.data.artist || 'SONIC queue';
+          }
           const streamResponse = await fetch(API_BASE_URL + endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...API_HEADERS },
@@ -920,8 +913,6 @@ const Downloader = () => {
     if (isAndroidApp && window.sonicAndroidDownloads && typeof window.sonicAndroidDownloads.requestNotifications === 'function') {
       window.sonicAndroidDownloads.requestNotifications();
       setPreferences(current => ({ ...current, notifications: true }));
-      setVariant('info');
-      setMessage('Android notifications are enabled. Allow the permission prompt if Android displays one.');
       return;
     }
     if (typeof Notification === 'undefined') {
@@ -1080,6 +1071,7 @@ const Downloader = () => {
               : subtitleLanguages[0];
         }
       }
+      if (isAndroidApp) payload.notificationTitle = mode === 'music' ? musicInfo.title : videoTitle;
       const response = await fetch(API_BASE_URL + endpoint, {
         method: 'POST',
         headers: {
@@ -1181,6 +1173,47 @@ const Downloader = () => {
     });
   };
 
+  useEffect(() => {
+    if (!isAndroidApp) return;
+    const bridge = getAndroidBridge();
+    const openNotification = () => {
+      const target = bridge.takeNotificationTarget?.();
+      if (!target) return;
+      if (target === 'downloads') setLibraryTab('files');
+      navigateTo(target === 'update' ? 'settings' : target);
+      if (target === 'update') bridge.checkAppUpdate();
+      if (target === 'update' || target === 'settings') {
+        requestAnimationFrame(() => document.querySelector('.app-updater-card')?.scrollIntoView({ block: 'center' }));
+      }
+    };
+    window.addEventListener('sonic-notification', openNotification);
+    openNotification();
+    return () => window.removeEventListener('sonic-notification', openNotification);
+  }, []);
+
+  useEffect(() => {
+    if (isAndroidApp) window.scrollTo(0, 0);
+  }, [activeSection]);
+
+  const useSharedLink = (raw, kind, action) => {
+    if (action === 'queue') {
+      addQueueUrls([raw], kind);
+      navigateTo('queue');
+    } else if (kind === 'torrent') {
+      setTorrentInput(raw);
+      setTorrentMessage('');
+      navigateTo('torrent');
+    } else if (kind === 'manager') {
+      setManagedInput(current => current ? current.trimEnd() + '\n' + raw : raw);
+      setManagedMessage('');
+      navigateTo('manager');
+    } else {
+      setMode(kind);
+      updateUrl(raw);
+      navigateTo('source');
+    }
+  };
+
   const resetDownloadProgress = () => {
     setShowProgress(false);
     setDownloadProgress(0);
@@ -1196,6 +1229,8 @@ const Downloader = () => {
 
   return (
     <div className={'sonic-app' + (isAndroidApp ? ' sonic-app--android sonic-app--view-' + activeSection : '')} data-active-section={activeSection}>
+      {isAndroidApp && !launchSplashVisible && <SharedLinks mediaBusy={loadingDownload || loadingInfo || loadingPlaylist}
+        hasSource={Boolean(url)} hasTorrent={Boolean(torrentInput)} onUse={useSharedLink} />}
       {launchSplashVisible && <div className={'launch-splash' + (launchSplashLeaving ? ' launch-splash--leaving' : '')} aria-hidden="true">
         <div className="launch-splash-core">
           <div className="launch-splash-emblem">
@@ -1717,7 +1752,12 @@ const Downloader = () => {
               : 'Queue jobs run one at a time. In the desktop app, each item opens a native save dialog and successful saves appear in the local file library. In the web app, the browser download manager controls the save location.'}</p>
         </section>
 
-        <section className="workspace-panel" id="downloads" aria-label="Download history">
+        {(!isAndroidApp || activeSection === 'downloads') && <section className="workspace-panel" id="downloads" aria-label={isAndroidApp ? 'Library' : 'Download history'}>
+          {isAndroidApp && <div className="library-tabs" role="group" aria-label="Library view">
+            <button type="button" aria-pressed={libraryTab === 'files'} onClick={() => setLibraryTab('files')}>Files</button>
+            <button type="button" aria-pressed={libraryTab === 'history'} onClick={() => setLibraryTab('history')}>History · {history.length}</button>
+          </div>}
+          {isAndroidApp && libraryTab === 'files' ? <AndroidLibrary formatBytes={formatBytes} history={history} /> : <>
           <div className="workspace-heading">
             <div><span className="panel-kicker">05 / DOWNLOAD HISTORY</span><h2>{isAndroidApp ? 'Recent downloads' : 'Recent download hand-offs'}</h2></div>
             <span className="panel-chip">{history.length} SAVED</span>
@@ -1734,10 +1774,11 @@ const Downloader = () => {
           ) : <p className="workspace-empty">{isAndroidApp ? 'Completed downloads saved on this phone will appear here.' : 'Completed queue items handed to the browser appear here. This history does not scan or verify files in your Downloads folder.'}</p>}
           {history.length > 0 && <button type="button" className="text-button" onClick={() => setHistory([])}>CLEAR HISTORY</button>}
 
-          {(isDesktop || isAndroidApp) && (
+          </>}
+          {isDesktop && (
             <section className="desktop-library" aria-label="Saved files on this computer">
               <div className="workspace-heading">
-                <div><span className="panel-kicker">NATIVE FILE LIBRARY</span><h3>{isAndroidApp ? 'Saved on this phone' : 'Saved on this computer'}</h3></div>
+                <div><span className="panel-kicker">NATIVE FILE LIBRARY</span><h3>Saved on this computer</h3></div>
                 <button type="button" className="text-button" onClick={refreshDesktopLibrary}>REFRESH</button>
               </div>
               {desktopLibrary.length > 0 && (
@@ -1770,27 +1811,23 @@ const Downloader = () => {
                       </div>
                       <button
                         type="button"
-                        className={isAndroidApp && isPlayableMediaFilename(item.filename) ? 'text-button play-media-button' : 'text-button'}
+                        className="text-button"
                         disabled={item.exists === false}
                         onClick={async () => {
                           try {
-                            if (isAndroidApp && isPlayableMediaFilename(item.filename)) playSavedMedia(item);
-                            else if (isAndroidApp) window.sonicAndroidDownloads.openSavedDownload(item.id);
-                            else await window.sonicDesktop.showSavedDownload(item.id);
+                            await window.sonicDesktop.showSavedDownload(item.id);
                           } catch (error) {
                             setVariant('warning');
                             setMessage(error && error.message ? error.message : 'Could not show that saved file.');
                           }
                         }}
-                      >{isAndroidApp && isPlayableMediaFilename(item.filename) ? 'PLAY IN SONIC' : isAndroidApp ? 'OPEN FILE' : 'SHOW IN FOLDER'}</button>
+                      >SHOW IN FOLDER</button>
                       <button
                         type="button"
                         className="text-button queue-error"
                         onClick={async () => {
                           try {
-                            const result = isAndroidApp
-                              ? JSON.parse(window.sonicAndroidDownloads.deleteSavedDownload(item.id))
-                              : await window.sonicDesktop.deleteSavedDownload(item.id);
+                            const result = await window.sonicDesktop.deleteSavedDownload(item.id);
                             if (!componentMountedRef.current) return;
                             if (result && !result.cancelled) {
                               setDesktopLibrary(current => current.filter(saved => saved.id !== item.id));
@@ -1811,13 +1848,13 @@ const Downloader = () => {
                 </div>
               ) : desktopLibrary.length > 0 ? (
                 <p className="workspace-empty">No saved files match that search.</p>
-              ) : <p className="workspace-empty">{isAndroidApp ? 'Files in Downloads/Sonic on this phone will appear here.' : 'Files saved through the desktop app will appear here. The web app cannot read your computer\'s Downloads folder.'}</p>}
+              ) : <p className="workspace-empty">{'Files saved through the desktop app will appear here. The web app cannot read your computer\'s Downloads folder.'}</p>}
             </section>
           )}
-        </section>
+        </section>}
 
         <details className="workspace-panel settings-panel" id="settings">
-            <summary>{isAndroidApp ? 'DOWNLOAD SETTINGS' : 'SETTINGS & DESKTOP OPTIONS'}</summary>
+            <summary>{isAndroidApp ? 'APP & DOWNLOAD SETTINGS' : 'SETTINGS & DESKTOP OPTIONS'}</summary>
           <div className="settings-grid">
             {!isAndroidApp && <label htmlFor="mobile-api-token">PHONE API PAIRING CODE</label>}
             {!isAndroidApp && (
@@ -1842,6 +1879,7 @@ const Downloader = () => {
             </div>
             )}
             {isAndroidApp && <>
+              <AndroidAlerts ready={!launchSplashVisible} completion={Boolean(preferences.notifications)} onCompletion={enableNotifications} />
               <label htmlFor="android-engine-update">ON-DEVICE YT-DLP ENGINE</label>
               <button id="android-engine-update" className="neon-button neon-button--primary" type="button" onClick={updateMediaEngine} disabled={engineUpdating}>
                 {engineUpdating ? 'CHECKING ENGINE…' : 'CHECK FOR ENGINE UPDATE'}
@@ -1911,13 +1949,15 @@ const Downloader = () => {
             <select id="subtitle-language" value={preferences.subtitleLanguage || (subtitleLanguages[0] || 'en')} disabled={!subtitleLanguages.length || preferences.outputType === 'audio'} onChange={event => setPreferences(current => ({ ...current, subtitleLanguage: event.target.value }))}>
               {subtitleLanguages.length ? subtitleLanguages.map(language => <option key={language} value={language}>{language}</option>) : <option value="en">Not available for the current video</option>}
             </select>
-            <label className="notification-setting" htmlFor="queue-notifications">
+            {!isAndroidApp && <label className="notification-setting" htmlFor="queue-notifications">
               <input id="queue-notifications" type="checkbox" checked={Boolean(preferences.notifications)} onChange={event => enableNotifications(event.target.checked)} />
-              {isAndroidApp ? 'ENABLE DOWNLOAD NOTIFICATIONS' : 'ENABLE DESKTOP NOTIFICATIONS'}
-            </label>
+              ENABLE DESKTOP NOTIFICATIONS
+            </label>}
           </div>
+          {!isAndroidApp && <>
           <p className="workspace-note">Output preferences apply to direct video downloads and the queue. Audio extraction and subtitle embedding require FFmpeg to be installed alongside yt-dlp. Subtitle choices come from the current video for direct downloads and from each queue item's own metadata. Preferences, queue state and browser hand-off history are saved locally. In the desktop app, the native library lists files saved through its save dialog; it does not scan other folders.</p>
           <a className="text-button desktop-roadmap-link" href="https://github.com/KRISHBHADWAL/sonic-downloader/tree/master/desktop" target="_blank" rel="noreferrer">DESKTOP SETUP & PACKAGING NOTES ↗</a>
+          </>}
         </details>
 
         <div className="trust-row">

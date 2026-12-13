@@ -26,6 +26,14 @@ When a newer build is available, open **Settings → SONIC APP UPDATER** and cho
 
 If a YouTube stream returns HTTP 403 after format selection, the Android app retries once using YouTube's Android VR player client, which can avoid token-related stream denials for eligible videos. Some videos are not available through that client, so the retry is best-effort.
 
+## Notifications and sharing
+
+Open SONIC after installing and allow notifications. In **Settings → Notifications**, choose whether to show download progress, media completion, and new releases. Use **Android notification settings** for the separate direct file and torrent channels. Tap a progress notification to return to its screen.
+
+With release alerts enabled, Android schedules an online check roughly every six hours, including after a reboot. Android can delay checks to conserve power. SONIC notifies you once per newer compatible stable version. Tap the alert to open the updater. Downloading and installing still require your approval.
+
+Share text containing a link from another app to SONIC to review it before opening it in Music, Video, Download Manager or Torrent Manager. In **Library → Files**, filter by file type, star favorites, share files or confirm deletion. **History** keeps recent media links separate from the files on your phone.
+
 ## Build
 
 After changing the React app, copy its fresh production bundle into Android assets:

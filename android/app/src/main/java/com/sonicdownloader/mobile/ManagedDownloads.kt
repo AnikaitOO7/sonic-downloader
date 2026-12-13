@@ -175,7 +175,7 @@ class DirectDownloadService : Service() {
 
     private fun control(id: String, state: String) {
         ManagedDownloadStore.update(this, id) { it.copy(status = state, error = if (state == "cancelled") "Cancelled." else "") }
-        connections[id]?.disconnect()
+        connections.remove(id)?.disconnect()
     }
 
     private fun pump() {
@@ -227,6 +227,7 @@ class DirectDownloadService : Service() {
             connection.setRequestProperty("Accept", "*/*")
             if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
             connections[task.id] = connection
+            if (ManagedDownloadStore.list(this).none { it.id == task.id && it.status == "downloading" }) return
             connection.connect()
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("Server returned HTTP $code ${connection.responseMessage ?: ""}".trim())
@@ -245,8 +246,7 @@ class DirectDownloadService : Service() {
             var lastUpdate = 0L
             connection.inputStream.use { input -> FileOutputStream(part, offset > 0).use { output ->
                 while (true) {
-                    val state = ManagedDownloadStore.list(this).firstOrNull { it.id == task.id }?.status
-                    if (state != "downloading") return
+                    if (connections[task.id] !== connection) return
                     val read = input.read(buffer)
                     if (read < 0) break
                     output.write(buffer, 0, read)
@@ -315,15 +315,19 @@ class DirectDownloadService : Service() {
         }
     }
 
-    private fun notification(title: String, text: String): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun notification(title: String, text: String, percent: Int? = null): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText(text)
+        .setContentIntent(SonicNotifications.open(this, "manager"))
+        .setProgress(100, percent ?: 0, percent == null)
         .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_PROGRESS).build()
 
     private fun updateNotification() {
         val current = ManagedDownloadStore.list(this).filter { it.status == "downloading" }
-        val title = if (current.isEmpty()) "Download manager active" else "Downloading ${current.size} file(s)"
-        val text = current.firstOrNull()?.let { task -> if (task.total > 0) "${task.filename} · ${task.bytes * 100 / task.total}%" else task.filename } ?: "Queueing the next file"
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification(title, text))
+        val percent = if (current.isEmpty() || current.any { it.total <= 0 }) null else
+            (100.0 * current.sumOf { it.bytes } / current.sumOf { it.total }).toInt().coerceIn(0, 100)
+        val title = current.singleOrNull()?.filename ?: if (current.isEmpty()) "Preparing download" else "Downloading ${current.size} files"
+        val text = percent?.let { "$it% downloaded" } ?: "Downloading · size unknown"
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification(title, text, percent))
     }
 
     private fun startAsForeground() {
@@ -345,7 +349,7 @@ class DirectDownloadService : Service() {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("Download complete")
-            .setContentText(filename).setAutoCancel(true).build())
+            .setContentText(filename).setContentIntent(SonicNotifications.open(this, "downloads")).setAutoCancel(true).build())
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

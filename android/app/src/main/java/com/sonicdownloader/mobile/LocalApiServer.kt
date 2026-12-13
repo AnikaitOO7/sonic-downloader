@@ -255,7 +255,13 @@ class LocalApiServer(context: Context) : NanoHTTPD("127.0.0.1", PORT) {
         response.addHeader("X-Accel-Buffering", "no")
         activeProcesses[processId] = processId
         Thread {
+            val target = if (body.optBoolean("queued")) "queue" else "progress"
+            val title = body.optString("notificationTitle").take(150).ifBlank {
+                if (soundCloudOnly) "SoundCloud audio" else "SONIC media download"
+            }
+            val notification = DownloadProgress(appContext, target, title)
             fun send(event: String, data: JSONObject) {
+                if (event == "progress") notification.show(data.optInt("percent"), data.optString("stage"))
                 outputStream.write("event: $event\ndata: ${data}\n\n".toByteArray(Charsets.UTF_8))
                 outputStream.flush()
             }
@@ -290,6 +296,7 @@ class LocalApiServer(context: Context) : NanoHTTPD("127.0.0.1", PORT) {
                 runCatching { send("failure", JSONObject().put("error", friendlyError(error, soundCloudOnly, streamAudio))) }
                 folder.deleteRecursively()
             } finally {
+                notification.clear()
                 activeProcesses.remove(processId)
                 runCatching { outputStream.close() }
             }
