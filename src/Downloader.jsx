@@ -153,7 +153,7 @@ async function readDownloadEvents(response, onProgress, signal) {
   return result;
 }
 
-function DirectManager({rate}) {
+function DirectManager({rate, apiBaseUrl, apiHeaders}) {
   const [url,setUrl]=useState('');
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
@@ -165,11 +165,11 @@ function DirectManager({rate}) {
     if(controller.current)return;
     const c=new AbortController();controller.current=c;setBusy(true);setPercent(0);setStatus('Connecting');
     try{
-      const response=await fetch(API_BASE_URL+'/direct-download',{method:'POST',headers:{'Content-Type':'application/json',Accept:'text/event-stream',...API_HEADERS},body:JSON.stringify({url,speedLimitKiB:rate}),signal:c.signal});
+      const response=await fetch(apiBaseUrl+'/direct-download',{method:'POST',headers:{'Content-Type':'application/json',Accept:'text/event-stream',...apiHeaders},body:JSON.stringify({url,speedLimitKiB:rate}),signal:c.signal});
       const result=await readDownloadEvents(response,p=>{setPercent(p.percent);setStatus(p.stage);},c.signal);
       if(c.signal.aborted)throw Error('Cancelled');
       setStatus('Delivering file');
-      await openDownload(result.downloadUrl,result.filename,API_BASE_URL);
+      await openDownload(result.downloadUrl,result.filename,apiBaseUrl);
       setPercent(100);setStatus('File delivery finished');
     }catch(error){setStatus(c.signal.aborted?'Cancelled':error.message);}
     finally{controller.current=null;setBusy(false);}
@@ -1171,7 +1171,7 @@ const Downloader = () => {
           )}
         </section>
 
-        <DirectManager rate={preferences.speedLimitKiB} />
+        <DirectManager rate={preferences.speedLimitKiB} apiBaseUrl={API_BASE_URL} apiHeaders={API_HEADERS} />
         <section className="workspace-panel" id="queue" aria-label="Download queue">
           <div className="workspace-heading">
             <div><span className="panel-kicker">04 / DOWNLOAD WORKSPACE</span><h2>Queue manager</h2></div>
