@@ -9,6 +9,7 @@ node_modules/
 /coverage/
 .vitest/
 android/.gradle/
+android/.kotlin/
 android/local.properties
 android/**/build/
 

@@ -4,6 +4,19 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import SharedLinks from './SharedLinks.jsx';
 
 const originalShow = HTMLDialogElement.prototype.showModal;
+
+it('only reads the clipboard on request and offers destinations without starting downloads', () => {
+  const onUse = vi.fn();
+  window.sonicAndroidDownloads.readClipboard = vi.fn(() => 'https://youtu.be/example https://example.org/demo.zip');
+  render(<SharedLinks onUse={onUse} />);
+  expect(window.sonicAndroidDownloads.readClipboard).not.toHaveBeenCalled();
+  act(() => window.dispatchEvent(new Event('sonic-paste')));
+  expect(screen.getByText('Open in Download Manager')).toBeInTheDocument();
+  expect(screen.getByText('Open in Video')).toBeInTheDocument();
+  expect(onUse).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('DISMISS'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.sonicAndroidDownloads = { takeSharedText: vi.fn() };

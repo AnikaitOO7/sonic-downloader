@@ -84,7 +84,12 @@ internal object ManagedDownloadStore {
         val filename = cleanName(preferredName.ifBlank { fallback })
         val scheduled = scheduledAt > System.currentTimeMillis() + 5_000
         val task = ManagedDownload(id, normalized.toString(), filename, if (scheduled) "scheduled" else "queued", 0, 0, categoryFor(filename), if (scheduled) scheduledAt else 0)
-        synchronized(lock) { write(context, listUnsafe(context) + task) }
+        synchronized(lock) {
+            val tasks = listUnsafe(context)
+            require(tasks.none { it.status in listOf("scheduled", "queued", "downloading", "paused") &&
+                it.url.substringBefore('#') == task.url.substringBefore('#') }) { "This link is already in the download manager." }
+            write(context, tasks + task)
+        }
         if (scheduled) schedule(context, task)
         return id
     }
@@ -238,6 +243,13 @@ class DirectDownloadService : Service() {
             val contentRange = connection.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: -1L
             val length = connection.getHeaderFieldLong("Content-Length", -1L)
             val total = if (contentRange >= 0) contentRange else if (length >= 0) length + offset else -1L
+            // Staging and publishing to Downloads both occupy space until the copy completes.
+            if (total > 0) {
+                val free = folder.usableSpace
+                check(total <= free && total - offset <= free - total) {
+                    "Not enough space to download and save this file. Free some storage, then retry."
+                }
+            }
             val disposition = connection.getHeaderField("Content-Disposition")
             val mime = connection.contentType
             val filename = chooseFilename(task.filename, task.url, disposition, mime)

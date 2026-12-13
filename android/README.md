@@ -4,6 +4,12 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 
 ## Features
 
+- Tap the clipboard icon on Home to review copied links. SONIC reads the clipboard on request and offers destinations for media, direct files, and torrents. Reviewing links never starts a download.
+- The direct download manager skips repeated and active links. If a URL is in completed transfers, choose **Skip copies** or **Include copies**. For known file sizes, SONIC checks for space to stage and save the download.
+- Play a saved track in **Library → Files**. Leave the screen to keep listening and use Android’s media controls to pause, resume, or reopen the player. The square stop button ends playback. The spinning record respects **Reduce motion**.
+- Change playback speed from 0.5× to 2×, skip ten seconds, repeat a track, or set a sleep timer for 1 to 60 minutes. Opening another track clears the timer.
+- Video pauses when you leave the player and remembers your position unless you are within three seconds of either end.
+
 - Home shows free device storage and shortcuts to the queue, library, direct files, and torrents. During a media download, tap the progress button to open the active transfer. Tap the SONIC wordmark to return home.
 - Choose Pulse, Dusk, or Mint in **Settings → Appearance**. **Reduce motion** keeps the glow, skips the animated splash, and turns off interface animations.
 - In the media queue, **Move to next** prioritizes a waiting link without interrupting the active transfer. When the queue stops, **Requeue failed** restores failed links to the waiting list. Cancelled items stay cancelled.
@@ -18,7 +24,6 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 - A single top hamburger menu for home, media downloads, live progress, queue, library, a dedicated direct download manager, a separate torrent manager, and settings. The menu scrolls on smaller displays and respects reduced-motion preferences.
 - Failed downloads can retry, refresh source details, or reset the progress display.
 - Downloads saved to the phone's `Downloads/Sonic` folder. SoundCloud prefers uploader-enabled originals and can convert available public audio; premium, private, and restricted tracks stay unavailable.
-- Play supported saved audio and video inside SONIC with the native player, seeking, playback controls, and a lightweight animated audio cover.
 - Android share-sheet link intake; Android 10 (API 29) or newer; arm64 phones and x86_64 emulators.
 - Responsive phone layouts include safe-area spacing, compact hamburger navigation, landscape support, and reduced-motion handling.
 - Home-screen links open the GitHub project or the new support and feedback issue form in the device browser.

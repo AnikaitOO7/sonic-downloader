@@ -53,6 +53,7 @@ const icons = {
   manager: 'M3 18V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
   torrent: 'M7 16l4-9m2 0 4 9M8 18h8M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0m14 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   settings: 'M4 7h3m5 0h8M4 17h9m5 0h2M7 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0m6 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+  paste: 'M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 12h8m-8 4h6',
 };
 
 function Icon({ name }) {
@@ -134,10 +135,14 @@ export default function AndroidHome({ navigate, queue, paused, progress, formatB
             </svg><b>{percent}%</b></>}
         </div>
       </div>
-      <button className="signal-action" type="button" onClick={() => navigate(target)}>
-        <Icon name={active && target === 'queue' ? 'queue' : 'source'} />
-        {percent == null ? 'New download' : 'View progress · ' + percent + '%'}
-      </button>
+      <div className="signal-actions">
+        <button className="signal-action" type="button" onClick={() => navigate(target)}>
+          <Icon name={active && target === 'queue' ? 'queue' : 'source'} />
+          {percent == null ? 'New download' : 'Progress · ' + percent + '%'}
+        </button>
+        <button type="button" className="paste-review" aria-label="Paste and review links"
+          onClick={() => window.dispatchEvent(new Event('sonic-paste'))}><Icon name="paste" /></button>
+      </div>
     </div>
     <div className="jump-grid">
       {shortcuts.map(([id, name, detail], i) => <button key={id} type="button"

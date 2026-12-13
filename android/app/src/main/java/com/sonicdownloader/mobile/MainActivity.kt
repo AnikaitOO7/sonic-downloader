@@ -332,6 +332,11 @@ class MainActivity : Activity() {
         }.getOrDefault(false)
 
         @JavascriptInterface
+        fun setPlayerMotionReduced(still: Boolean) {
+            getSharedPreferences("player", MODE_PRIVATE).edit().putBoolean("still", still).apply()
+        }
+
+        @JavascriptInterface
         fun playSavedDownload(id: String): Boolean = runCatching {
             val uri = Uri.parse(id)
             require(uri.scheme == "content" && uri.authority == "media") { "This saved file cannot be played in Sonic." }

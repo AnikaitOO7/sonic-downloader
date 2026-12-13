@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import AndroidLibrary from './AndroidLibrary.jsx';
 import SharedLinks from './SharedLinks.jsx';
+import { planDirectLinks } from './downloads/directLinks.js';
 import AndroidAlerts from './AndroidAlerts.jsx';
 import AndroidHome, { Appearance, loadAppearance, prioritize, requeueFailed } from './AndroidHome.jsx';
 import { deliverDownload } from './platform/download.js';
@@ -194,6 +195,9 @@ const Downloader = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
   const [appearance, setAppearance] = useState(() => isAndroidApp ? loadAppearance() : {});
+  useEffect(() => {
+    if (isAndroidApp) getAndroidBridge()?.setPlayerMotionReduced?.(appearance.still);
+  }, [appearance.still]);
   const [focusUpdater, setFocusUpdater] = useState(false);
   const [managedInput, setManagedInput] = useState('');
   const [managedTasks, setManagedTasks] = useState([]);
@@ -202,6 +206,8 @@ const Downloader = () => {
   const [torrentMessage, setTorrentMessage] = useState('');
   const [managedFilter, setManagedFilter] = useState('all');
   const [managedSchedule, setManagedSchedule] = useState('');
+  const [repeatLinks, setRepeatLinks] = useState(null);
+  useEffect(() => { setRepeatLinks(null); }, [managedInput, managedSchedule, activeSection]);
   const [managedMessage, setManagedMessage] = useState('');
   const [launchSplashVisible, setLaunchSplashVisible] = useState(isAndroidApp && !appearance.still);
   const [launchSplashLeaving, setLaunchSplashLeaving] = useState(false);
@@ -459,29 +465,40 @@ const Downloader = () => {
     };
   }, [activeSection]);
 
-  const addManagedDownloads = () => {
+  const addManagedDownloads = (choice = 'review') => {
     const bridge = getAndroidBridge();
     if (!bridge || typeof bridge.enqueueManagedDownload !== 'function') return;
-    const urls = [...new Set(managedInput.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean))];
-    if (!urls.length) return;
-    if (urls.length > 40) {
+    let tasks = managedTasks;
+    try { tasks = JSON.parse(bridge.listManagedDownloads()); } catch { /* Use the visible list. */ }
+    const { fresh, previous, skipped, invalid } = planDirectLinks(managedInput, tasks);
+    if (fresh.length + previous.length > 40) {
       setManagedMessage('Add up to 40 direct links at a time.');
       return;
     }
+    if (previous.length && (choice === 'review' || previous.some(url => !repeatLinks?.previous.includes(url)))) {
+      setManagedMessage('');
+      setRepeatLinks({ previous, count: fresh.length });
+      return;
+    }
+    const urls = choice === 'again' ? fresh.concat(previous) : fresh;
     const scheduledAt = managedSchedule ? new Date(managedSchedule).getTime() : 0;
     let added = 0;
     const errors = [];
     urls.forEach(value => {
       try {
-        const parsed = new URL(value);
-        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only HTTP and HTTPS links are supported.');
-        const result = JSON.parse(bridge.enqueueManagedDownload(parsed.toString(), '', Number.isFinite(scheduledAt) ? scheduledAt : 0));
+        const result = JSON.parse(bridge.enqueueManagedDownload(value, '', Number.isFinite(scheduledAt) ? scheduledAt : 0));
         if (!result.ok) throw new Error(result.error || 'Could not add that link.');
         added += 1;
-      } catch (error) { errors.push(error.message || 'Invalid link.'); }
+      } catch (error) {
+        errors.push(error.message || 'Invalid link.');
+        invalid.push(value);
+      }
     });
-    setManagedInput('');
-    setManagedMessage(errors.length ? `${added} added · ${errors[0]}` : `${added} download${added === 1 ? '' : 's'} added to the separate file manager.`);
+    setRepeatLinks(null);
+    setManagedInput(invalid.join('\n'));
+    const duplicates = skipped + (choice === 'again' ? 0 : previous.length);
+    setManagedMessage([added + ' added', duplicates && duplicates + ' duplicates skipped',
+      invalid.length && (errors[0] || 'Check the remaining links.')].filter(Boolean).join(' · '));
     refreshManagedDownloads();
   };
 
@@ -1635,8 +1652,18 @@ const Downloader = () => {
           </div>
           <div className="workspace-actions">
             <button type="button" className="text-button" onClick={pasteManagedLinks}>PASTE LINKS</button>
-            <button type="button" className="neon-button neon-button--primary" onClick={addManagedDownloads} disabled={!managedInput.trim()}>ADD DOWNLOADS</button>
+            <button type="button" className="neon-button neon-button--primary" onClick={() => addManagedDownloads()} disabled={!managedInput.trim()}>ADD DOWNLOADS</button>
           </div>
+          {repeatLinks && <section className="phone-alerts" role="group" aria-label="Previously downloaded links">
+            <strong>Already downloaded</strong>
+            <small>{repeatLinks.previous.length} previously completed · {repeatLinks.count} new</small>
+            {repeatLinks.previous.map(link => <small key={link}>{new URL(link).hostname}{new URL(link).pathname}</small>)}
+            <div className="file-actions">
+              <button type="button" className="text-button" onClick={() => addManagedDownloads('skip')}>SKIP COPIES</button>
+              <button type="button" className="text-button" onClick={() => addManagedDownloads('again')}>INCLUDE COPIES</button>
+              <button type="button" className="text-button" onClick={() => setRepeatLinks(null)}>CANCEL</button>
+            </div>
+          </section>}
           {managedMessage && <p className="managed-download-message" role="status" aria-live="polite">{managedMessage}</p>}
           <div className="managed-download-toolbar">
             <label className="workspace-label" htmlFor="managed-download-filter">FILTER FILES</label>

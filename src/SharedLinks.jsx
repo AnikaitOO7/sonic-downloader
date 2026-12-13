@@ -26,17 +26,29 @@ function parseShare(text) {
 
 export default function SharedLinks({ mediaBusy, hasSource, hasTorrent, onUse }) {
   const [links, setLinks] = useState(null);
+  const [pasted, setPasted] = useState(false);
   const dialog = useRef(null);
   useEffect(() => {
+    function paste() {
+      let text = '';
+      try { text = window.sonicAndroidDownloads.readClipboard() || ''; } catch { /* Clipboard unavailable. */ }
+      setPasted(true);
+      setLinks(parseShare(text));
+    }
     function receive() {
       const text = window.sonicAndroidDownloads.takeSharedText?.();
       if (!text) return;
+      setPasted(false);
       const incoming = parseShare(text);
       setLinks(current => current ? [...current, ...incoming.filter(link => !current.some(other => other.raw === link.raw))].slice(0, 40) : incoming);
     }
     window.addEventListener('sonic-share', receive);
+    window.addEventListener('sonic-paste', paste);
     receive();
-    return () => window.removeEventListener('sonic-share', receive);
+    return () => {
+      window.removeEventListener('sonic-share', receive);
+      window.removeEventListener('sonic-paste', paste);
+    };
   }, []);
   useEffect(() => {
     if (links && !dialog.current.open) dialog.current.showModal();
@@ -49,10 +61,10 @@ export default function SharedLinks({ mediaBusy, hasSource, hasTorrent, onUse })
   }
   return <dialog ref={dialog} className="shared-links" aria-labelledby="share-title" onCancel={() => setLinks(null)}>
     <div className="workspace-heading">
-      <div><span className="panel-kicker">SHARED WITH SONIC</span><h2 id="share-title">{links.length > 1 ? 'Review links' : 'Review link'}</h2></div>
+      <div><span className="panel-kicker">{pasted ? 'CLIPBOARD' : 'SHARED WITH SONIC'}</span><h2 id="share-title">{links.length > 1 ? 'Review links' : 'Review link'}</h2></div>
       <button type="button" className="text-button" onClick={() => setLinks(null)}>DISMISS</button>
     </div>
-    {!links.length && <p>Share a web address or magnet link to get started.</p>}
+    {!links.length && <p>{pasted ? 'No usable links found. Copy a web address or magnet link and try again.' : 'Share a web address or magnet link to get started.'}</p>}
     {links.map(link => {
       const media = link.kind === 'video' || link.kind === 'music';
       const replace = media ? hasSource : link.kind === 'torrent' && hasTorrent;

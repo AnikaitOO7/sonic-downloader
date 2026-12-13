@@ -28,10 +28,10 @@ it('routes active media, queue, and idle states without misreading zero progress
   const navigate = vi.fn();
   const props = { navigate, queue: [{ status: 'downloading', progress: 57 }] };
   const { rerender } = render(<AndroidHome {...props} progress={0} />);
-  fireEvent.click(screen.getByText('View progress · 0%'));
+  fireEvent.click(screen.getByText('Progress · 0%'));
   expect(navigate).toHaveBeenLastCalledWith('progress');
   rerender(<AndroidHome {...props} />);
-  fireEvent.click(screen.getByText('View progress · 57%'));
+  fireEvent.click(screen.getByText('Progress · 57%'));
   expect(navigate).toHaveBeenLastCalledWith('queue');
   rerender(<AndroidHome navigate={navigate} queue={[]} />);
   fireEvent.click(screen.getByText('New download'));
