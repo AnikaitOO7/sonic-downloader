@@ -153,6 +153,36 @@ async function readDownloadEvents(response, onProgress, signal) {
   return result;
 }
 
+function DirectManager({rate}) {
+  const [url,setUrl]=useState('');
+  const [status,setStatus]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [percent,setPercent]=useState(0);
+  const controller=useRef(null);
+  useEffect(()=>()=>controller.current?.abort(),[]);
+  const start=async event=>{
+    event.preventDefault();
+    if(controller.current)return;
+    const c=new AbortController();controller.current=c;setBusy(true);setPercent(0);setStatus('Connecting');
+    try{
+      const response=await fetch(API_BASE_URL+'/direct-download',{method:'POST',headers:{'Content-Type':'application/json',Accept:'text/event-stream',...API_HEADERS},body:JSON.stringify({url,speedLimitKiB:rate}),signal:c.signal});
+      const result=await readDownloadEvents(response,p=>{setPercent(p.percent);setStatus(p.stage);},c.signal);
+      if(c.signal.aborted)throw Error('Cancelled');
+      setStatus('Delivering file');
+      await openDownload(result.downloadUrl,result.filename,API_BASE_URL);
+      setPercent(100);setStatus('File delivery finished');
+    }catch(error){setStatus(c.signal.aborted?'Cancelled':error.message);}
+    finally{controller.current=null;setBusy(false);}
+  };
+  return <section className="workspace-panel" id="direct" aria-label="Direct download manager">
+    <div className="workspace-heading"><h2>Download manager</h2></div>
+    <p className="workspace-note">Direct public HTTP/HTTPS file links. One transfer at a time, up to 2 GiB.</p>
+    <form className="source-form" onSubmit={start}><label htmlFor="direct-url">FILE URL</label><div className="url-row"><span className="url-prefix" aria-hidden="true">↓</span><input id="direct-url" type="url" required value={url} onChange={e=>setUrl(e.target.value)} disabled={busy}/><button className="neon-button" disabled={busy}>DOWNLOAD FILE</button></div></form>
+    {busy&&<button type="button" className="neon-button" onClick={()=>controller.current?.abort()}>CANCEL TRANSFER</button>}
+    <progress max="100" value={percent} aria-label="Direct download progress"/><p role="status">{status}</p>
+  </section>;
+}
+
 const Downloader = () => {
   const [diagnosticState, setDiagnosticState] = useState({ status: 'idle' });
   const [mode, setMode] = useState('video');
@@ -868,13 +898,34 @@ const Downloader = () => {
       </header>
 
       <main className="page-content">
-        <section className="hero">
+        <nav className="command-nav" aria-label="Workspace navigation">
+          {[
+            ['overview', 'Overview', '01'],
+            ['source', 'New download', '02'],
+            ['direct', 'Download manager', '03'],
+            ['queue', 'Transfer queue', '04'],
+            ['library', 'Library & history', '04'],
+            ['diagnostics', 'Diagnostics', '05'],
+            ['settings', 'Settings', '06']
+          ].map(([id, label, index]) => <a key={id} href={'#' + id}><span aria-hidden="true">{index}</span>{label}</a>)}
+        </nav>
+
+        <section className="hero" id="overview">
           <div className="eyebrow"><span className="eyebrow-line" /> ONE TOOL. TWO MODES. <span className="eyebrow-index">SYS // 001</span></div>
           <h1>MOVE AT THE SPEED<br /><span>OF SONIC.</span></h1>
           <p className="hero-copy">Video when you need it. SoundCloud music when you feel it.<br className="desktop-break" /> One workspace, tuned for the digital night.</p>
         </section>
 
-        <section className="download-panel" aria-label="Sonic Downloader">
+        <section className="command-stats" aria-label="Queue overview">
+          {[
+            ['Waiting', queue.filter(item => item.status === 'queued').length],
+            ['Active', queue.filter(item => item.status === 'downloading').length],
+            ['Completed', queue.filter(item => item.status === 'completed').length],
+            ['Needs attention', queue.filter(item => item.status === 'failed').length]
+          ].map(([label, count]) => <a href="#queue" key={label} className="command-stat"><span>{label}</span><strong>{count}</strong></a>)}
+        </section>
+
+        <section className="download-panel" id="source" aria-label="Sonic Downloader">
           <div className="panel-header">
             <div><span className="panel-kicker">01 / SOURCE INPUT</span><h2>{isMusic ? 'Find your sound' : 'Start your download'}</h2></div>
             <span className="panel-chip"><span /> {isMusic ? 'SOUNDCLOUD MODE' : 'VIDEO MODE'}</span>
@@ -1120,7 +1171,8 @@ const Downloader = () => {
           )}
         </section>
 
-        <section className="workspace-panel" aria-label="Download queue">
+        <DirectManager rate={preferences.speedLimitKiB} />
+        <section className="workspace-panel" id="queue" aria-label="Download queue">
           <div className="workspace-heading">
             <div><span className="panel-kicker">04 / DOWNLOAD WORKSPACE</span><h2>Queue manager</h2></div>
             <span className="panel-chip">{queue.filter(item => item.status === 'queued').length} WAITING</span>
@@ -1187,7 +1239,7 @@ const Downloader = () => {
             : 'Queue jobs run one at a time. In the desktop app, each item opens a native save dialog and successful saves appear in the local file library. In the web app, the browser download manager controls the save location.'}</p>
         </section>
 
-        <section className="workspace-panel" aria-label="Download history">
+        <section className="workspace-panel" id="library" aria-label="Download history">
           <div className="workspace-heading">
             <div><span className="panel-kicker">05 / DOWNLOAD HISTORY</span><h2>Recent download hand-offs</h2></div>
             <span className="panel-chip">{history.length} SAVED</span>
@@ -1282,7 +1334,7 @@ const Downloader = () => {
           )}
         </section>
 
-        <details className="workspace-panel settings-panel">
+        <details className="workspace-panel settings-panel" id="diagnostics">
           <summary>DIAGNOSTICS CENTRE</summary>
           <p className="workspace-note">Check backend connectivity and installed media engines. Reports exclude URLs, tokens and file paths.</p>
           <button type="button" className="neon-button" disabled={diagnosticState.status === 'loading' || !desktopBackendReady} onClick={async () => {
@@ -1306,7 +1358,7 @@ const Downloader = () => {
               }}>EXPORT REPORT</button></>}
           </div>
         </details>
-        <details className="workspace-panel settings-panel">
+        <details className="workspace-panel settings-panel" id="settings">
           <summary>SETTINGS & DESKTOP OPTIONS</summary>
           <div className="settings-grid">
             <label htmlFor="speed-limit">MEDIA SPEED LIMIT (KiB/s)</label>

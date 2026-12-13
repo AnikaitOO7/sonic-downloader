@@ -1,3 +1,4 @@
+const { downloadDirect, validateUrl: validateDirectUrl } = require('./direct-download');
 const { diagnostics } = require('./diagnostics');
 const { bandwidthArgs } = require('./bandwidth');
 const express = require('express');
@@ -770,6 +771,27 @@ app.post('/download', (req, res) => {
   });
 });
 // Short-lived, single-use capability URL. It does not expose a filesystem path.
+let directActive = false;
+app.post('/direct-download', async (req,res) => {
+  try { validateDirectUrl(req.body?.url); bandwidthArgs(req.body?.speedLimitKiB); }
+  catch { return res.status(400).json({error:'Invalid direct URL or bandwidth limit.'}); }
+  if(directActive) return res.status(409).json({error:'A direct transfer is already active.'});
+  directActive=true;
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),3600000);
+  const abort=()=>controller.abort();
+  res.on('close',abort);
+  res.status(200).set({'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+  try {
+    res.flushHeaders();
+    const file=await downloadDirect(req.body.url,DOWNLOAD_DIR,controller.signal,p=>sendSseEvent(res,'progress',p),req.body.speedLimitKiB||0);
+    const safe=resolveDownloadFile(DOWNLOAD_DIR,file);
+    const ticket=createDownloadTicket(safe);
+    sendSseEvent(res,'complete',{downloadUrl:'/download/'+ticket,filename:path.basename(safe)});
+  } catch { sendSseEvent(res,'failure',{error:'Direct transfer failed or was cancelled. Check the URL, connection and file size.'}); }
+  finally {clearTimeout(timer);res.off('close',abort);directActive=false;res.end();}
+});
+
 app.get('/download/:ticket', (req, res) => {
   pruneDownloadTickets();
   const ticket = downloadTickets.get(req.params.ticket);
