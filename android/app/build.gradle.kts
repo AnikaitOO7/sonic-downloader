@@ -13,8 +13,8 @@ android {
         applicationId = "com.sonicdownloader.mobile"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.2.1"
+        versionCode = 21
+        versionName = "1.3.0"
     }
 
     compileOptions {

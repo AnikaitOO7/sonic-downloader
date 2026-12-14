@@ -383,12 +383,30 @@ class MainActivity : Activity() {
         fun listTorrents(): String = runCatching { TorrentTaskStore.serialized(this@MainActivity) }.getOrDefault("[]")
 
         @JavascriptInterface
-        fun enqueueTorrent(source: String): String = runCatching {
+        fun enqueueTorrent(source: String): String = enqueueTorrentOptions(source, false, false, 0, 0)
+
+        @JavascriptInterface
+        fun enqueueTorrentOptions(source: String, review: Boolean, sequential: Boolean, down: Int, up: Int): String = runCatching {
             val value = source.trim()
-            require(value.startsWith("magnet:", true) || URL(value).protocol in setOf("http", "https")) { "Enter a magnet link or torrent URL." }
-            TorrentDownloadService.enqueue(this@MainActivity, value)
+            require(value.length <= 8192 && (value.startsWith("magnet:?", true) || URL(value).protocol in setOf("http", "https"))) { "Enter a magnet link or torrent URL." }
+            require(down in 0..1000000 && up in 0..1000000) { "Use speeds between 0 and 1,000,000 KiB/s." }
+            TorrentDownloadService.enqueue(this@MainActivity, value, review, sequential, down, up)
             JSONObject().put("ok", true).toString()
         }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Could not add that torrent.").toString() }
+
+        @JavascriptInterface
+        fun torrentFiles(id: String): String = runCatching { TorrentMetadata.choices(this@MainActivity, id) }.getOrDefault("[]")
+
+        @JavascriptInterface
+        fun selectTorrentFiles(id: String, indices: String): Boolean = runCatching {
+            require(indices.length <= 24000)
+            val array = org.json.JSONArray(indices)
+            require(array.length() in 1..TorrentMetadata.MAX_CHOICES)
+            val choice = IntArray(array.length()) { array.getInt(it) }
+            require(TorrentTaskStore.list(this@MainActivity).any { it.id == id && it.status == "selecting" })
+            TorrentDownloadService.select(this@MainActivity, id, choice)
+            true
+        }.getOrDefault(false)
 
         @JavascriptInterface
         fun controlTorrent(id: String, action: String): Boolean = runCatching {

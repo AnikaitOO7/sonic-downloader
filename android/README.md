@@ -4,6 +4,10 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 
 ## Features
 
+- **Torrent Manager → Choose files** fetches metadata before downloading. Select individual files or filter by name and select matches. The picker supports up to 2,000 entries. Magnets need reachable peers to supply metadata. Leave Choose files off to start the full torrent.
+- Set **Speed limits** in KiB/s for new transfers, or leave them blank for unlimited speed. **Sequential** asks the engine to prefer pieces in order. Each active card shows speeds and connected peers. Completed files go to Downloads/Sonic.
+- In **Download Manager → Open download browser**, tap the star to save or remove the current page locally. Open ☰ to revisit bookmarks. **Find downloads** lists up to 100 unique links for review. Select files, torrents or magnets and tap **Queue**.
+
 - Tap **What’s new** on Home to read the installed version’s patch notes and browse recent releases offline. In **Settings → SONIC App Updater**, check for updates and open **Patch notes** to preview a newer release before downloading it.
 
 - Tap the clipboard icon on Home to review copied links. SONIC reads the clipboard on request and offers destinations for media, direct files, and torrents. Reviewing links never starts a download.

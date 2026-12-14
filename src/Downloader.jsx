@@ -3,6 +3,7 @@ import axios from 'axios';
 import AndroidLibrary from './AndroidLibrary.jsx';
 import SharedLinks from './SharedLinks.jsx';
 import PatchNotes from './PatchNotes.jsx';
+import { TorrentControls, TorrentFiles, TorrentStats } from './TorrentTools.jsx';
 import { planDirectLinks } from './downloads/directLinks.js';
 import AndroidAlerts from './AndroidAlerts.jsx';
 import AndroidHome, { Appearance, loadAppearance, prioritize, requeueFailed } from './AndroidHome.jsx';
@@ -524,18 +525,27 @@ const Downloader = () => {
     window.setTimeout(refreshManagedDownloads, 180);
   };
 
-  const addTorrent = () => {
+  const addTorrent = (review, sequential, down, up) => {
     const bridge = getAndroidBridge();
-    if (!bridge || typeof bridge.enqueueTorrent !== 'function') return;
+    if (!bridge || typeof bridge.enqueueTorrentOptions !== 'function') return;
     const value = torrentInput.trim();
     if (!value) return;
     try {
-      const result = JSON.parse(bridge.enqueueTorrent(value));
+      const result = JSON.parse(bridge.enqueueTorrentOptions(value, review, sequential, down, up));
       if (!result.ok) throw new Error(result.error || 'Could not add that torrent.');
       setTorrentInput('');
-      setTorrentMessage('Torrent added to the queue.');
+      setTorrentMessage(review ? 'File review requested. Check the queue below.' : 'Torrent added to the queue.');
       refreshTorrents();
     } catch (error) { setTorrentMessage(error.message || 'Enter a valid magnet or .torrent URL.'); }
+  };
+
+  const startSelection = (id, indices) => {
+    if (!getAndroidBridge()?.selectTorrentFiles?.(id, JSON.stringify(indices))) {
+      setTorrentMessage('Could not start the selection. Check the torrent and try again.');
+      return;
+    }
+    setTorrentMessage('Selection submitted.');
+    window.setTimeout(refreshTorrents, 250);
   };
 
   const controlTorrent = (id, action) => {
@@ -1615,22 +1625,20 @@ const Downloader = () => {
         {isAndroidApp && <section className="workspace-panel torrent-manager-panel" id="torrent" aria-label="Torrent manager">
           <div className="workspace-heading"><div><span className="panel-kicker">07 / PEER TO PEER</span><h2>Torrent manager</h2></div><span className="panel-chip">{torrentTasks.filter(task => ['queued', 'downloading', 'paused'].includes(task.status)).length} ACTIVE</span></div>
           <p className="workspace-note">Add a magnet link or torrent file URL. Transfers run on this device and completed files are saved under Downloads/Sonic.</p>
-          <label className="workspace-label" htmlFor="torrent-source">TORRENT / MAGNET LINK</label>
-          <div className="workspace-actions">
-            <input id="torrent-source" className="managed-torrent-input" value={torrentInput} onChange={event => setTorrentInput(event.target.value)} placeholder="magnet:?xt=urn:btih:… or https://…/file.torrent" autoCapitalize="off" autoCorrect="off" />
-            <button type="button" className="text-button" onClick={addTorrent} disabled={!torrentInput.trim()}>ADD TORRENT</button>
-          </div>
+          <TorrentControls source={torrentInput} setSource={setTorrentInput} onAdd={addTorrent} />
           {torrentMessage && <p className="managed-download-message" role="status" aria-live="polite">{torrentMessage}</p>}
           <div className="managed-download-list managed-torrent-list">
             {torrentTasks.map(task => <article className="managed-download-card" key={task.id}>
-              <div className="managed-download-summary"><span className={'queue-status queue-status--' + task.status}>{task.status.toUpperCase()}</span><strong>{task.name}</strong><small>TORRENT · {task.progress}%</small>{task.error && <small className="queue-error">{task.error}</small>}</div>
+              <div className="managed-download-summary"><span className={'queue-status queue-status--' + task.status}>{task.status.toUpperCase()}</span><strong>{task.name}</strong>{!['queued', 'selecting'].includes(task.status) && <small>TORRENT · {task.progress}%</small>}{task.error && <small className="queue-error">{task.error}</small>}</div>
+              <TorrentStats task={task} />
+              {task.status === 'selecting' && <TorrentFiles task={task} bridge={getAndroidBridge()} onStart={startSelection} />}
               {['downloading', 'paused'].includes(task.status) && <div className="managed-download-progress" role="progressbar" aria-label={'Torrent progress for ' + task.name} aria-valuemin="0" aria-valuemax="100" aria-valuenow={task.progress}><span style={{ width: task.progress + '%' }} /></div>}
               <div className="managed-download-actions">
                 {task.status === 'downloading' && <button type="button" className="text-button" onClick={() => controlTorrent(task.id, 'pause')}>Ⅱ PAUSE</button>}
                 {task.status === 'paused' && <button type="button" className="text-button" onClick={() => controlTorrent(task.id, 'resume')}>▶ RESUME</button>}
                 {['failed', 'cancelled'].includes(task.status) && <button type="button" className="text-button" onClick={() => controlTorrent(task.id, 'resume')}>RETRY</button>}
                 {['downloading', 'paused', 'queued'].includes(task.status) && <button type="button" className="text-button queue-error" onClick={() => controlTorrent(task.id, 'cancel')}>CANCEL</button>}
-                {['completed', 'failed', 'cancelled'].includes(task.status) && <button type="button" className="text-button" onClick={() => controlTorrent(task.id, 'remove')}>REMOVE</button>}
+                {['completed', 'failed', 'cancelled', 'selecting'].includes(task.status) && <button type="button" className="text-button" onClick={() => controlTorrent(task.id, 'remove')}>REMOVE</button>}
               </div>
             </article>)}
             {!torrentTasks.length && <p className="workspace-empty">Magnet links and torrent files appear here. Downloads save under Downloads/Sonic.</p>}

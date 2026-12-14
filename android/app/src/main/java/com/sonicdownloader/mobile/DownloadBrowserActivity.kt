@@ -7,7 +7,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.webkit.DownloadListener
+import android.app.AlertDialog
+import android.widget.ProgressBar
+import org.json.JSONArray
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -16,7 +19,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import android.net.Uri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -25,99 +27,257 @@ class DownloadBrowserActivity : Activity() {
     private lateinit var browser: WebView
     private lateinit var address: EditText
     private lateinit var status: TextView
+    private lateinit var star: Button
+    private val saved by lazy { getSharedPreferences("browser-bookmarks", MODE_PRIVATE) }
+    private val bookmarks by lazy { saved.getStringSet("pages", emptySet()).orEmpty().toMutableSet() }
+    private val cyan = 0xff70ecff.toInt()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(9, 14, 24)
-        window.navigationBarColor = Color.rgb(9, 14, 24)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 12, 16, 8); setBackgroundColor(Color.rgb(9, 14, 24)) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(9, 14, 24))
+        }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(16, 12 + bars.top, 16, 8 + bars.bottom)
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left + dp(8), bars.top + dp(6), bars.right + dp(8), bars.bottom)
             insets
         }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         address = EditText(this).apply {
-            hint = "Search or enter a URL"; setSingleLine(true); textSize = 15f; setTextColor(Color.WHITE); setHintTextColor(0xff8795aa.toInt())
-            setBackgroundColor(0xff151e2d.toInt()); setPadding(14, 4, 10, 4); imeOptions = EditorInfo.IME_ACTION_GO
-            setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_GO) { navigate(text.toString()); true } else false }
+            hint = "Search or enter a URL"
+            setSingleLine(true)
+            setSelectAllOnFocus(true)
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xff9aaac1.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xff151e2d.toInt())
+                cornerRadius = dp(12).toFloat()
+            }
+            setPadding(dp(12), 0, dp(8), 0)
+            imeOptions = EditorInfo.IME_ACTION_GO
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_GO) { navigate(text.toString()); true } else false
+            }
         }
-        bar.addView(address, LinearLayout.LayoutParams(0, 52, 1f))
+        bar.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
+        star = actionButton("☆", "Bookmark page") { toggleBookmark() }
+        bar.addView(star)
         bar.addView(actionButton("GO") { navigate(address.text.toString()) })
         root.addView(bar)
-        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, 8, 0, 8) }
-        actions.addView(actionButton("‹") { if (browser.canGoBack()) browser.goBack() })
-        actions.addView(actionButton("›") { if (browser.canGoForward()) browser.goForward() })
-        actions.addView(actionButton("↻") { browser.reload() })
-        actions.addView(actionButton("FIND DOWNLOADS") { captureLinks() }, LinearLayout.LayoutParams(0, 44, 1f))
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        actions.addView(actionButton("‹", "Back") { onBackPressed() })
+        actions.addView(actionButton("›", "Forward") { if (browser.canGoForward()) browser.goForward() })
+        actions.addView(actionButton("↻", "Reload") { browser.reload() })
+        actions.addView(actionButton("☰", "Bookmarks") { showBookmarks() })
+        actions.addView(actionButton("Find downloads") { captureLinks() }, LinearLayout.LayoutParams(0, dp(52), 1f))
         root.addView(actions)
-        status = TextView(this).apply { text = "Downloads from this page appear in Files."; setTextColor(0xff91a0b7.toInt()); textSize = 12f; setPadding(4, 4, 4, 8) }
+        status = TextView(this).apply {
+            text = "Review links before adding them to your queues."
+            setTextColor(0xffa4bad2.toInt())
+            textSize = 12f
+            setPadding(dp(6), 0, dp(6), dp(8))
+        }
         root.addView(status)
+        val loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        root.addView(loading, ViewGroup.LayoutParams.MATCH_PARENT, dp(3))
         browser = WebView(this).apply {
-            setBackgroundColor(Color.rgb(9, 14, 24)); settings.javaScriptEnabled = true; settings.domStorageEnabled = true
-            settings.allowFileAccess = false; settings.allowContentAccess = false; settings.javaScriptCanOpenWindowsAutomatically = false
-            webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = route(request?.url?.toString())
-                @Suppress("DEPRECATION") override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = route(url)
+            // Pages without a background typically use black text.
+            setBackgroundColor(Color.WHITE)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView, progress: Int) {
+                    loading.progress = progress
+                    loading.visibility = if (progress < 100) View.VISIBLE else View.INVISIBLE
+                }
             }
-            setDownloadListener(DownloadListener { url, _, contentDisposition, mimeType, _ -> enqueueUrl(url, contentDisposition, mimeType) })
+            webViewClient = object : WebViewClient() {
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    if (url != null && isWeb(url)) {
+                        if (!address.hasFocus()) address.setText(url)
+                        updateStar(url)
+                    }
+                }
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val link = request.url.toString()
+                    if (isWeb(link)) return false
+                    if (request.isForMainFrame && request.hasGesture() && isMagnet(link)) review(listOf(link))
+                    return true
+                }
+            }
+            setDownloadListener { url, _, disposition, mime, _ ->
+                if (isWeb(url)) review(listOf(url), disposition, mime) else status.text = "This link cannot be queued."
+            }
         }
         root.addView(browser, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         navigate(intent.getStringExtra(EXTRA_URL) ?: "https://www.google.com")
     }
 
-    private fun actionButton(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; textSize = 12f; setTextColor(0xff73e4ca.toInt()); setBackgroundColor(Color.TRANSPARENT); setOnClickListener { onClick() }
+    private fun actionButton(label: String, description: String = label, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        contentDescription = description
+        isAllCaps = false
+        textSize = if (label.length == 1) 23f else 13f
+        setTextColor(cyan)
+        setPadding(0, 0, 0, 0)
+        background = getDrawable(android.R.drawable.list_selector_background)
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        setOnClickListener { onClick() }
     }
+
+    private fun isWeb(raw: String): Boolean {
+        if (raw.length !in 1..8192 || raw.any { it <= ' ' || it == '\\' }) return false
+        val uri = Uri.parse(raw)
+        return uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null
+    }
+
+    private fun isMagnet(url: String) = url.length <= 8192 && url.startsWith("magnet:?", true) &&
+        url.contains("xt=urn:bt", true)
 
     private fun navigate(raw: String) {
-        var target = raw.trim()
-        if (target.isBlank()) return
-        if (!target.contains("://") && !target.startsWith("magnet:")) target = if (target.contains(' ')) "https://www.google.com/search?q=" + Uri.encode(target) else "https://$target"
-        if (target.startsWith("magnet:", true)) { TorrentDownloadService.enqueue(this, target); Toast.makeText(this, "Magnet added to torrent queue", Toast.LENGTH_SHORT).show(); return }
-        val uri = runCatching { Uri.parse(target) }.getOrNull()
-        if (uri?.scheme !in setOf("http", "https")) { Toast.makeText(this, "Only web and magnet links are supported", Toast.LENGTH_SHORT).show(); return }
-        address.setText(target); browser.loadUrl(target)
-    }
-
-    private fun route(raw: String?): Boolean {
-        if (raw.isNullOrBlank()) return true
-        if (raw.startsWith("magnet:", true)) { TorrentDownloadService.enqueue(this, raw); Toast.makeText(this, "Magnet added to torrent queue", Toast.LENGTH_SHORT).show(); return true }
-        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return true
-        return uri.scheme !in setOf("http", "https")
-    }
-
-    private fun enqueueUrl(url: String, disposition: String?, mimeType: String?) {
-        val isTorrent = url.substringBefore('?').endsWith(".torrent", true) || mimeType.equals("application/x-bittorrent", true)
-        if (url.startsWith("magnet:", true)) TorrentDownloadService.enqueue(this, url)
-        else if (isTorrent) TorrentDownloadService.enqueueTorrentFileUrl(this, url)
-        else {
-            val name = android.webkit.URLUtil.guessFileName(url, disposition, mimeType)
-            val result = runCatching { val id = ManagedDownloadStore.add(this, url, name, 0); DirectDownloadService.start(this, id); true }.getOrDefault(false)
-            Toast.makeText(this, if (result) "Added to file downloads" else "Could not add that download", Toast.LENGTH_SHORT).show()
+        val value = raw.trim()
+        if (value.isBlank()) return
+        if (isMagnet(value)) { review(listOf(value)); return }
+        val target = when {
+            value.contains("://") -> value
+            value.contains(' ') || !value.contains('.') -> "https://www.google.com/search?q=" + Uri.encode(value)
+            else -> "https://$value"
         }
+        if (!isWeb(target)) { status.text = "Enter a web address or a magnet link."; return }
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
+        address.setText(target)
+        browser.requestFocus()
+        browser.loadUrl(target)
+    }
+
+    private fun updateStar(url: String) {
+        star.text = if (url in bookmarks) "★" else "☆"
+        star.contentDescription = if (url in bookmarks) "Remove bookmark" else "Bookmark page"
+    }
+
+    private fun toggleBookmark() {
+        val url = browser.url?.takeIf(::isWeb) ?: return
+        if (bookmarks.remove(url)) status.text = "Bookmark removed."
+        else {
+            if (bookmarks.size >= 100) { status.text = "Remove a bookmark to save another page."; return }
+            bookmarks.add(url)
+            status.text = "Page saved. Tap ☰ for bookmarks."
+        }
+        saved.edit().putStringSet("pages", bookmarks.toSet()).apply()
+        updateStar(url)
+    }
+
+    private fun showBookmarks() {
+        val pages = bookmarks.sorted().toTypedArray()
+        if (pages.isEmpty()) { status.text = "Tap ☆ to bookmark the current page."; return }
+        AlertDialog.Builder(this).setTitle("Bookmarks")
+            .setItems(pages) { _, i -> navigate(pages[i]) }.setNegativeButton("Close", null).show()
     }
 
     private fun captureLinks() {
-        val script = """(()=>{const a=[...document.querySelectorAll('a[href],video[src],audio[src],source[src]')].map(e=>e.href||e.src).filter(u=>/^https?:/i.test(u));return JSON.stringify([...new Set(a)].filter(u=>/\\.(zip|7z|rar|pdf|mp3|m4a|mp4|mkv|webm|torrent)(?:$|[?#])/i.test(u)||u.includes('download'))).slice(0,100)})()"""
+        val script = """
+            (() => {
+              const links = new Set();
+              const file = /\.(zip|7z|rar|tar|gz|apk|pdf|epub|docx?|xlsx?|mp3|m4a|flac|ogg|wav|mp4|mov|mkv|webm|torrent)(?:$|[?#])/i;
+              for (const node of document.querySelectorAll('a[href],video,audio,source[src]')) {
+                const url = node.href || node.currentSrc || node.src;
+                if (!url || url.length > 8192) continue;
+                if (/^magnet:\?/i.test(url) || (/^https?:/i.test(url) &&
+                    (node.tagName !== 'A' || node.hasAttribute('download') || file.test(url) || /download/i.test(url)))) {
+                  links.add(url.split('#')[0]);
+                }
+                if (links.size >= 100) break;
+              }
+              return Array.from(links);
+            })()
+        """
         browser.evaluateJavascript(script) { result ->
-            val links = runCatching { org.json.JSONArray(org.json.JSONTokener(result).nextValue().toString()) }.getOrNull()
-            if (links == null || links.length() == 0) { status.text = "No obvious download links found. Tap a file link to queue it."; return@evaluateJavascript }
-            var added = 0
-            for (i in 0 until links.length()) {
-                val link = links.optString(i)
-                if (link.substringBefore('?').endsWith(".torrent", true)) TorrentDownloadService.enqueueTorrentFileUrl(this, link)
-                else runCatching { val id = ManagedDownloadStore.add(this, link, android.webkit.URLUtil.guessFileName(link, null, null), 0); DirectDownloadService.start(this, id); added++ }
-            }
-            status.text = "Queued $added file link(s); torrent links are entering the torrent queue."
+            if (isFinishing || isDestroyed) return@evaluateJavascript
+            val list = runCatching { JSONArray(result) }.getOrNull()
+            val links = if (list == null) emptyList() else (0 until minOf(100, list.length()))
+                .map { list.optString(it) }.filter { isWeb(it) || isMagnet(it) }.distinct()
+            if (links.isEmpty()) status.text = "No direct downloads found on this page."
+            else review(links)
         }
     }
 
-    override fun onBackPressed() { if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else super.onBackPressed() }
-    override fun onDestroy() { if (::browser.isInitialized) browser.destroy(); super.onDestroy() }
+    private fun review(links: List<String>, disposition: String? = null, mime: String? = null) {
+        val checked = BooleanArray(links.size) { links.size == 1 }
+        fun torrent(url: String) = isMagnet(url) || Uri.parse(url).path?.endsWith(".torrent", true) == true ||
+            mime.equals("application/x-bittorrent", true)
+        val labels = links.map { url ->
+            val uri = Uri.parse(url)
+            // Android treats magnet URIs as opaque, so read the display name from the encoded query.
+            val name = if (isMagnet(url)) Uri.Builder().encodedQuery(url.substringAfter('?')).build()
+                .getQueryParameter("dn") ?: url.substringAfter("btih:").take(40)
+                else URLUtil.guessFileName(url, disposition, mime)
+            name.filterNot { it.isISOControl() }.take(100) + "\n" +
+                (if (torrent(url)) "Torrent" else "File") + " · " + (uri.host ?: "Magnet")
+        }.toTypedArray()
+        val dialog = AlertDialog.Builder(this).setTitle("Review downloads")
+            .setMultiChoiceItems(labels, checked) { _, _, _ -> }
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Select all", null)
+            .setPositiveButton("Queue") { _, _ ->
+                val selected = links.filterIndexed { i, _ -> checked[i] }
+                var queued = 0
+                selected.forEach { url ->
+                    runCatching {
+                        if (torrent(url)) TorrentDownloadService.enqueue(this, url)
+                        else {
+                            val name = URLUtil.guessFileName(url, disposition, mime)
+                            val id = ManagedDownloadStore.add(this, url, name, 0)
+                            DirectDownloadService.start(this, id)
+                        }
+                        queued++
+                    }
+                }
+                status.text = "Queued $queued of " + selected.size + " downloads." +
+                    if (queued < selected.size) " Check for duplicate or invalid links." else ""
+            }.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xff111c30.toInt())
+            cornerRadius = dp(18).toFloat()
+        })
+        val queue = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        val all = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+        fun sync() {
+            val count = checked.count { it }
+            queue.text = "Queue ($count)"
+            queue.isEnabled = count > 0
+            all.text = if (count == checked.size) "Clear" else "Select all"
+        }
+        dialog.listView.setOnItemClickListener { parent, _, position, _ ->
+            checked[position] = (parent as android.widget.ListView).isItemChecked(position)
+            sync()
+        }
+        all.setOnClickListener {
+            val select = !checked.all { it }
+            checked.indices.forEach { i ->
+                checked[i] = select
+                dialog.listView.setItemChecked(i, select)
+            }
+            sync()
+        }
+        sync()
+    }
+
+    override fun onBackPressed() {
+        if (::browser.isInitialized && browser.canGoBack()) browser.goBack() else super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        if (::browser.isInitialized) browser.destroy()
+        super.onDestroy()
+    }
 
     companion object { const val EXTRA_URL = "browser_url" }
 }
-

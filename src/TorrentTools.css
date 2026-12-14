@@ -1,0 +1,36 @@
+.torrent-tools {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+  margin-top: 16px;
+  color: #d7ecff;
+  font-size: 13px;
+}
+.torrent-tools input:not([type="checkbox"]) {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  background: #080f20; border: 1px solid #33425f; border-radius: 12px;
+  color: #edf6ff; font-size: 14px; padding: 14px 12px;
+}
+.torrent-tools input:focus-visible { outline: 2px solid #65f2ff; }
+.torrent-tools input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: #52edf5; margin: 0; }
+.torrent-switches { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.torrent-switches label, .torrent-file-list label { display: flex; align-items: center; gap: 9px; min-height: 46px; }
+.torrent-tools details, .torrent-stats, .torrent-picker {
+  border-radius: 14px; border: 1px solid #293554; padding: 0 12px;
+  background: linear-gradient(110deg,#10253b80,#2614376b);
+}
+.torrent-tools summary { padding: 15px 0; cursor: pointer; }
+.torrent-tools summary span { float: right; color: #74edf8; font-size: 12px; }
+.torrent-limits, .torrent-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; font-size: 12px; }
+.torrent-limits label { display: grid; gap: 6px; min-width: 0; }
+.torrent-tools small, .torrent-options, .torrent-stats { color: #a7bad4; font-size: 12px; line-height: 1.5; }
+.torrent-tools details small { display: block; margin: 9px 0 13px; }
+.torrent-stats { padding: 12px; font-variant-numeric: tabular-nums; }
+.torrent-stats b { color: #64f6ff; font-size: 14px; }
+.torrent-stats b + b { color: #edacff; }
+.torrent-picker { margin: 0; padding-block: 10px; }
+.torrent-file-list { max-height: 32vh; overflow-y: auto; }
+.torrent-file-list label { border-bottom: 1px solid #293554; padding: 4px 0; }
+.torrent-file-list span { overflow-wrap: anywhere; flex: 1; }
+.torrent-tools .neon-button { width: 100%; min-height: 48px; font-size: 12px; white-space: normal; }
+.managed-torrent-list, .managed-torrent-list .managed-download-card { grid-template-columns: minmax(0,1fr); }
