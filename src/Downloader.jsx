@@ -3,7 +3,7 @@ import axios from 'axios';
 import AndroidLibrary from './AndroidLibrary.jsx';
 import SharedLinks from './SharedLinks.jsx';
 import PatchNotes from './PatchNotes.jsx';
-import { TorrentControls, TorrentFiles, TorrentStats } from './TorrentTools.jsx';
+import { reviewFirst, TorrentControls, TorrentFiles, TorrentStats } from './TorrentTools.jsx';
 import { planDirectLinks } from './downloads/directLinks.js';
 import AndroidAlerts from './AndroidAlerts.jsx';
 import AndroidHome, { Appearance, loadAppearance, prioritize, requeueFailed } from './AndroidHome.jsx';
@@ -1628,7 +1628,7 @@ const Downloader = () => {
           <TorrentControls source={torrentInput} setSource={setTorrentInput} onAdd={addTorrent} />
           {torrentMessage && <p className="managed-download-message" role="status" aria-live="polite">{torrentMessage}</p>}
           <div className="managed-download-list managed-torrent-list">
-            {torrentTasks.map(task => <article className="managed-download-card" key={task.id}>
+            {reviewFirst(torrentTasks).map(task => <article className="managed-download-card" key={task.id}>
               <div className="managed-download-summary"><span className={'queue-status queue-status--' + task.status}>{task.status.toUpperCase()}</span><strong>{task.name}</strong>{!['queued', 'selecting'].includes(task.status) && <small>TORRENT · {task.progress}%</small>}{task.error && <small className="queue-error">{task.error}</small>}</div>
               <TorrentStats task={task} />
               {task.status === 'selecting' && <TorrentFiles task={task} bridge={getAndroidBridge()} onStart={startSelection} />}

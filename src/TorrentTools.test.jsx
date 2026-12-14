@@ -1,9 +1,18 @@
 import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { TorrentControls, TorrentFiles, TorrentStats } from './TorrentTools.jsx';
+import { reviewFirst, TorrentControls, TorrentFiles, TorrentStats } from './TorrentTools.jsx';
 
 afterEach(cleanup);
+
+it('keeps pending file choices visible above older transfers in their original order', () => {
+  const tasks = Object.freeze([
+    { id: 1, status: 'completed' }, { id: 2, status: 'queued' },
+    { id: 3, status: 'selecting' }, { id: 4, status: 'downloading' },
+    { id: 5, status: 'queued', review: true }, { id: 6, status: 'cancelled', review: true },
+  ]);
+  expect(reviewFirst(tasks).map(task => task.id)).toEqual([3, 5, 1, 2, 4, 6]);
+});
 
 it('keeps the normal add path and passes review, ordering and per-torrent limits on request', () => {
   const add = vi.fn();

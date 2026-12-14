@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import './TorrentTools.css';
 
+// Keep tasks waiting for input above older transfers without reordering live progress updates.
+export function reviewFirst(tasks) {
+  const waiting = task => task.status === 'selecting' || (task.status === 'queued' && task.review);
+  return [...tasks.filter(waiting), ...tasks.filter(task => !waiting(task))];
+}
+
 function size(value) {
   const scale = value > 0 ? Math.min(4, Math.floor(Math.log(value) / Math.log(1024))) : 0;
   return Number(((value || 0) / 1024 ** scale).toFixed(1)) + ' ' + ['B', 'KiB', 'MiB', 'GiB', 'TiB'][scale];

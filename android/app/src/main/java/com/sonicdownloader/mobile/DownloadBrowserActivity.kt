@@ -1,6 +1,7 @@
 package com.sonicdownloader.mobile
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -16,6 +17,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -76,7 +78,7 @@ class DownloadBrowserActivity : Activity() {
         actions.addView(actionButton("Find downloads") { captureLinks() }, LinearLayout.LayoutParams(0, dp(52), 1f))
         root.addView(actions)
         status = TextView(this).apply {
-            text = "Review links before adding them to your queues."
+            text = REVIEW_HINT
             setTextColor(0xffa4bad2.toInt())
             textSize = 12f
             setPadding(dp(6), 0, dp(6), dp(8))
@@ -99,6 +101,10 @@ class DownloadBrowserActivity : Activity() {
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    status.text = REVIEW_HINT
+                }
+
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     if (url != null && isWeb(url)) {
                         if (!address.hasFocus()) address.setText(url)
@@ -222,17 +228,39 @@ class DownloadBrowserActivity : Activity() {
             name.filterNot { it.isISOControl() }.take(100) + "\n" +
                 (if (torrent(url)) "Torrent" else "File") + " · " + (uri.host ?: "Magnet")
         }.toTypedArray()
-        val dialog = AlertDialog.Builder(this).setTitle("Review downloads")
+        val torrents = links.map(::torrent)
+        val chooseFiles = CheckBox(this).apply {
+            text = "Choose files in Torrent Manager"
+            textSize = 14f
+            setTextColor(cyan)
+            minHeight = dp(48)
+            isChecked = true
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(4))
+            addView(TextView(context).apply {
+                text = "Review downloads"
+                setTextColor(Color.WHITE)
+                textSize = 20f
+                isAccessibilityHeading = true
+            })
+            if (torrents.any { it }) addView(chooseFiles)
+        }
+        val dialog = AlertDialog.Builder(this).setCustomTitle(header)
             .setMultiChoiceItems(labels, checked) { _, _, _ -> }
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Select all", null)
             .setPositiveButton("Queue") { _, _ ->
                 val selected = links.filterIndexed { i, _ -> checked[i] }
                 var queued = 0
+                var openPicker = false
                 selected.forEach { url ->
                     runCatching {
-                        if (torrent(url)) TorrentDownloadService.enqueue(this, url)
-                        else {
+                        if (torrent(url)) {
+                            TorrentDownloadService.enqueue(this, url, review = chooseFiles.isChecked)
+                            if (chooseFiles.isChecked) openPicker = true
+                        } else {
                             val name = URLUtil.guessFileName(url, disposition, mime)
                             val id = ManagedDownloadStore.add(this, url, name, 0)
                             DirectDownloadService.start(this, id)
@@ -242,6 +270,12 @@ class DownloadBrowserActivity : Activity() {
                 }
                 status.text = "Queued $queued of " + selected.size + " downloads." +
                     if (queued < selected.size) " Check for duplicate or invalid links." else ""
+                if (openPicker) {
+                    if (queued < selected.size) android.widget.Toast.makeText(this, status.text, android.widget.Toast.LENGTH_LONG).show()
+                    startActivity(Intent(this, MainActivity::class.java)
+                        .setAction(SonicNotifications.VIEW).putExtra("screen", "torrent"))
+                    finish()
+                }
             }.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
             setColor(0xff111c30.toInt())
@@ -251,6 +285,8 @@ class DownloadBrowserActivity : Activity() {
         val all = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
         fun sync() {
             val count = checked.count { it }
+            chooseFiles.isEnabled = checked.indices.any { checked[it] && torrents[it] }
+            chooseFiles.alpha = if (chooseFiles.isEnabled) 1f else 0.55f
             queue.text = "Queue ($count)"
             queue.isEnabled = count > 0
             all.text = if (count == checked.size) "Clear" else "Select all"
@@ -279,5 +315,8 @@ class DownloadBrowserActivity : Activity() {
         super.onDestroy()
     }
 
-    companion object { const val EXTRA_URL = "browser_url" }
+    companion object {
+        const val EXTRA_URL = "browser_url"
+        private const val REVIEW_HINT = "Review links before adding them to your queues."
+    }
 }
