@@ -49,6 +49,7 @@ internal class AppUpdater(
                         version = latest.version,
                         message = "SONIC ${latest.version} is ready to download.",
                         releaseUrl = latest.releaseUrl,
+                        notes = latest.notes,
                         size = latest.size
                     )
                 }
@@ -222,12 +223,14 @@ internal class AppUpdater(
         progress: Int? = null,
         message: String,
         releaseUrl: String? = null,
+        notes: String? = null,
         size: Long? = null
     ) {
         val event = JSONObject().put("type", type).put("message", message)
         version?.let { event.put("version", it) }
         progress?.let { event.put("progress", it) }
         releaseUrl?.let { event.put("releaseUrl", it) }
+        notes?.let { event.put("notes", it) }
         size?.let { event.put("size", it) }
         when (type) {
             "download-start", "download-progress" -> updateProgress?.show(progress ?: 0, "Downloading SONIC $version")
@@ -248,7 +251,8 @@ internal data class Candidate(
     val downloadUrl: String,
     val sha256: String,
     val size: Long,
-    val releaseUrl: String
+    val releaseUrl: String,
+    val notes: String
 )
 
 internal object ReleaseFeed {
@@ -296,7 +300,9 @@ internal object ReleaseFeed {
         require(SHA256_PATTERN.matches(digest)) { "GitHub did not provide a valid APK checksum." }
         val size = asset.optLong("size", -1)
         require(size in 1..MAX_APK_BYTES) { "The release APK has an invalid or unusually large file size." }
-        return Candidate(version, assetUrl.toString(), digest, size, release.optString("html_url"))
+        val notes = (release.opt("body") as? String).orEmpty().trim()
+        return Candidate(version, assetUrl.toString(), digest, size, release.optString("html_url"),
+            if (notes.length > 16_000) notes.take(16_000) + "…" else notes)
     }
 
     private fun compareVersions(left: String, right: String): Int {

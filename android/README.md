@@ -4,6 +4,8 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 
 ## Features
 
+- Tap **What’s new** on Home to read the installed version’s patch notes and browse recent releases offline. In **Settings → SONIC App Updater**, check for updates and open **Patch notes** to preview a newer release before downloading it.
+
 - Tap the clipboard icon on Home to review copied links. SONIC reads the clipboard on request and offers destinations for media, direct files, and torrents. Reviewing links never starts a download.
 - The direct download manager skips repeated and active links. If a URL is in completed transfers, choose **Skip copies** or **Include copies**. For known file sizes, SONIC checks for space to stage and save the download.
 - Play a saved track in **Library → Files**. Leave the screen to keep listening and use Android’s media controls to pause, resume, or reopen the player. The square stop button ends playback. The spinning record respects **Reduce motion**.
@@ -31,7 +33,9 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 
 The phone needs an internet connection to retrieve media. Private, login-protected, region-restricted, or otherwise unavailable sources can fail, and yt-dlp support can change when media sites change. Public YouTube, Instagram, Snapchat, TikTok, X/Twitter, and Pinterest post URLs, plus SoundCloud track/set URLs, are accepted.
 
-When a newer build is available, open **Settings → SONIC APP UPDATER** and choose **CHECK FOR APP UPDATE**. SONIC downloads the matching arm64 or x86_64 APK, verifies its release checksum and signing identity, then asks Android to install it. Android may ask you to allow SONIC to install updates from this source; the app never installs updates silently.
+When a newer build is available, open **Settings → SONIC App Updater** and choose **Check for app update**. Read **Patch notes**, then choose **Download update**. SONIC verifies the matching APK’s checksum and signing identity. Android may ask you to allow SONIC to install updates from this source. You confirm each installation.
+
+For each Android release, add a Markdown file named after the version in `android/patch-notes/` (for example, `1.2.1.md`) before syncing the WebView assets. Use headings and bullet lists. The update preview uses the GitHub release description, and the offline history uses these bundled files.
 
 If a YouTube stream returns HTTP 403 after format selection, the Android app retries once using YouTube's Android VR player client, which can avoid token-related stream denials for eligible videos. Some videos are not available through that client, so the retry is best-effort.
 

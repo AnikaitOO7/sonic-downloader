@@ -153,6 +153,20 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        if (!::webView.isInitialized) return super.onBackPressed()
+        webView.evaluateJavascript(
+            """(() => {
+                const dialog = document.querySelector('dialog.patch-notes[open]');
+                if (!dialog || document.querySelector('dialog.shared-links[open]')) return false;
+                dialog.close();
+                return true;
+            })()"""
+        ) { handled ->
+            if (handled != "true" && !isFinishing && !isDestroyed) navigateBack()
+        }
+    }
+
+    private fun navigateBack() {
         if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 

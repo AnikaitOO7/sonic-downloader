@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import AndroidLibrary from './AndroidLibrary.jsx';
 import SharedLinks from './SharedLinks.jsx';
+import PatchNotes from './PatchNotes.jsx';
 import { planDirectLinks } from './downloads/directLinks.js';
 import AndroidAlerts from './AndroidAlerts.jsx';
 import AndroidHome, { Appearance, loadAppearance, prioritize, requeueFailed } from './AndroidHome.jsx';
@@ -261,7 +262,10 @@ const Downloader = () => {
     const bridge = getAndroidBridge();
     try { setInstalledAppVersion(bridge.getAppVersion()); } catch { setInstalledAppVersion(''); }
     const handleAppUpdate = event => {
-      if (event.detail && typeof event.detail === 'object') setAppUpdateState(current => ({ ...current, ...event.detail }));
+      const update = event.detail;
+      if (!update || typeof update !== 'object') return;
+      // A new check must not inherit another release's notes or download action.
+      setAppUpdateState(current => update.type === 'check-start' ? update : { ...current, ...update });
     };
     window.addEventListener('sonic-app-update', handleAppUpdate);
     return () => window.removeEventListener('sonic-app-update', handleAppUpdate);
@@ -1326,6 +1330,8 @@ const Downloader = () => {
           <h1>OWN YOUR<br /><span>MEDIA FLOW.</span></h1>
           <p className="hero-copy">Meet SONIC — The Ultimate Manager. Video, music, browser-captured files, torrents and playback in one cyberpunk workspace.</p>
           </>}
+          {isAndroidApp && activeSection === 'home' && !launchSplashVisible && installedAppVersion &&
+            <PatchNotes installed={installedAppVersion} home />}
           <div className="home-support" aria-label="Support and project links">
             <a href="https://github.com/KRISHBHADWAL/sonic-downloader"><span className="support-icon" aria-hidden="true">⌘</span><span><strong>SONIC ON GITHUB</strong><small>Explore the code · star the project</small></span><i aria-hidden="true">↗</i></a>
             <a href="https://github.com/KRISHBHADWAL/sonic-downloader/issues/new"><span className="support-icon support-icon--pink" aria-hidden="true">✦</span><span><strong>SUPPORT &amp; FEEDBACK</strong><small>Report a problem or suggest an improvement</small></span><i aria-hidden="true">↗</i></a>
@@ -1948,6 +1954,8 @@ const Downloader = () => {
                   </div>
                 ) : null}
                 {appUpdateState.version && <small className="app-updater-version">{appUpdateState.type === 'up-to-date' ? 'CURRENT' : 'LATEST'} / v{appUpdateState.version}</small>}
+                {activeSection === 'settings' && installedAppVersion &&
+                  <PatchNotes installed={installedAppVersion} update={appUpdateState} />}
                 <div className="app-updater-actions">
                   <button type="button" className="neon-button" onClick={checkForAppUpdate} disabled={['check-start', 'download-start', 'download-progress', 'install-start', 'install-confirmation'].includes(appUpdateState.type)}>
                     {appUpdateState.type === 'check-start' ? 'CHECKING…' : 'CHECK FOR APP UPDATE'}

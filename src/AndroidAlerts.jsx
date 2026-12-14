@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 
 export default function AndroidAlerts({ ready, completion, onCompletion }) {
   const bridge = window.sonicAndroidDownloads;
@@ -10,7 +10,8 @@ export default function AndroidAlerts({ ready, completion, onCompletion }) {
     catch { setError('Could not read Android notification settings.'); }
   }
 
-  useEffect(() => {
+  // Populate the switches before the updater scrolls into view on a cold launch.
+  useLayoutEffect(() => {
     if (!ready) return;
     refresh();
     const timer = window.setTimeout(() => bridge.promptForAlertsOnce?.(), 400);
