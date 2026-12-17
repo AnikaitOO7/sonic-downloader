@@ -71,7 +71,7 @@ The APKs are written to `app/build/outputs/apk/debug/`. Use `app-arm64-v8a-debug
 
 ### Latest installable build
 
-The [v1.3.1 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.3.1) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
+The [v1.3.2 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.3.2) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
 
 To install and launch on a connected phone or running emulator:
 
@@ -81,5 +81,7 @@ adb shell monkey -p com.sonicdownloader.mobile 1
 ```
 
 ## Licensing
+
+The build downloads the [yt-dlp 2026.12.12 release](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12) and checks its SHA-256 digest before bundling it. The first build after a clean needs network access. The engine is included in the APK and can still be updated from Settings. See the [yt-dlp source and license](https://github.com/yt-dlp/yt-dlp/tree/2026.12.12).
 
 The bundled `youtubedl-android` and FFmpeg modules are distributed under GPL-3.0. Their source is available from [yausername/youtubedl-android](https://github.com/yausername/youtubedl-android), version 0.18.1. NanoHTTPD is distributed under BSD-3-Clause. The torrent engine uses [libtorrent4j](https://github.com/aldenml/libtorrent4j), licensed under MIT, and libtorrent, licensed under BSD-3-Clause. This Android module is provided under GPL-3.0; see [LICENSE](LICENSE). Keep the corresponding source and notices available when distributing APKs.

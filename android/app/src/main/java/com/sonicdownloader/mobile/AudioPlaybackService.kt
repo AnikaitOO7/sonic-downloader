@@ -55,6 +55,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun open(uri: Uri, title: String) {
         val reopen = Intent(this, PlayerActivity::class.java).setData(uri)
             .putExtra(PlayerActivity.EXTRA_IS_AUDIO, true)

@@ -20,6 +20,8 @@ internal class SonicDisc(context: Context) : FrameLayout(context) {
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val disc = object : View(context) {
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rim = SweepGradient(0f, 0f, intArrayOf(0xff70f5ff.toInt(), 0xff8279ff.toInt(),
+            0xffff67ce.toInt(), 0xff8471ff.toInt(), 0xff70f5ff.toInt()), null)
         override fun onDraw(canvas: Canvas) {
             val r = width * .48f
             if (r <= 0) return
@@ -31,8 +33,7 @@ internal class SonicDisc(context: Context) : FrameLayout(context) {
             ink.color = 0x403f5986
             for (i in 11..21) canvas.drawCircle(0f, 0f, r * i / 23, ink)
             ink.alpha = 230
-            ink.shader = SweepGradient(0f, 0f, intArrayOf(0xff70f5ff.toInt(), 0xff8279ff.toInt(),
-                0xffff67ce.toInt(), 0xff8471ff.toInt(), 0xff70f5ff.toInt()), null)
+            ink.shader = rim
             ink.strokeWidth = .012f * r
             canvas.drawCircle(0f, 0f, r, ink)
             canvas.drawCircle(0f, 0f, .43f * r, ink)

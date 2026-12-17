@@ -23,9 +23,9 @@ import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLException
 import org.json.JSONObject
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import java.util.Date
 import org.json.JSONArray
@@ -57,9 +57,10 @@ class MainActivity : Activity() {
         window.statusBarColor = android.graphics.Color.rgb(9, 14, 24)
         window.navigationBarColor = android.graphics.Color.rgb(9, 14, 24)
         try {
+            prepareMediaEngine()
             YoutubeDL.getInstance().init(applicationContext)
             FFmpeg.getInstance().init(applicationContext)
-        } catch (error: YoutubeDLException) {
+        } catch (error: Exception) {
             android.widget.Toast.makeText(this, "Media engine could not start: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
         }
         if (TorrentTaskStore.list(this).any { it.status == "queued" || it.status == "downloading" }) {
@@ -92,17 +93,34 @@ class MainActivity : Activity() {
                     handleWebNavigation(url?.let(Uri::parse))
             }
             addJavascriptInterface(AndroidDownloads(api), "sonicAndroidDownloads")
-            loadUrl("http://127.0.0.1:47631/")
+            loadUrl("http://${LocalApiServer.HOST}/")
         }
         setContentView(webView)
         val updateFilter = IntentFilter(AppUpdateInstallReceiver.ACTION_UPDATE_RESULT)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(updateResultReceiver, updateFilter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(updateResultReceiver, updateFilter)
-        }
+        ContextCompat.registerReceiver(this, updateResultReceiver, updateFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
         updateReceiverRegistered = true
+    }
+
+    // The library extracts its engine only on a fresh install. Upgrade that copy too,
+    // preserving any newer stable release installed from Settings.
+    private fun prepareMediaEngine() {
+        val bundled = getString(R.string.engine_version)
+        val prefs = getSharedPreferences("sonic_engine", MODE_PRIVATE)
+        val target = java.io.File(noBackupFilesDir, "youtubedl-android/yt-dlp/yt-dlp")
+        if (target.isFile && (prefs.getString("bundled", "") == bundled ||
+                YoutubeDL.getInstance().version(applicationContext).orEmpty() >= bundled)) return
+        val directory = requireNotNull(target.parentFile)
+        directory.mkdirs()
+        val temp = java.io.File.createTempFile("engine-", ".tmp", directory)
+        try {
+            resources.openRawResource(R.raw.ytdlp).use { input ->
+                temp.outputStream().use { output -> input.copyTo(output) }
+            }
+            check(temp.renameTo(target)) { "Could not install the bundled media engine." }
+            prefs.edit().putString("bundled", bundled).apply()
+        } finally {
+            temp.delete()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -137,7 +155,7 @@ class MainActivity : Activity() {
 
     private fun handleWebNavigation(uri: Uri?): Boolean {
         if (uri == null) return false
-        if (uri.scheme == "http" && uri.host == "127.0.0.1" && uri.port == 47631) return false
+        if (uri.scheme == "http" && uri.encodedAuthority == LocalApiServer.HOST) return false
         if (uri.scheme == "https" || uri.scheme == "http") {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             return true

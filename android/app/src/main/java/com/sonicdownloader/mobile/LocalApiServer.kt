@@ -27,6 +27,10 @@ class LocalApiServer(context: Context) : NanoHTTPD("127.0.0.1", PORT) {
     override fun serve(session: IHTTPSession): Response {
         val path = session.uri
         return try {
+            val origin = session.headers["origin"]
+            if (session.headers["host"] != HOST || (origin != null && origin != "http://$HOST")) {
+                return jsonError("This request is not from SONIC.", Response.Status.FORBIDDEN)
+            }
             if (session.method == Method.POST && session.headers["x-sonic-api-token"] != apiToken) {
                 return jsonError("This local API request is not authorised.", Response.Status.UNAUTHORIZED)
             }
@@ -418,12 +422,24 @@ class LocalApiServer(context: Context) : NanoHTTPD("127.0.0.1", PORT) {
             "ico" -> "image/x-icon"; "json" -> "application/json; charset=utf-8"
             else -> "application/octet-stream"
         }
-        return newChunkedResponse(Response.Status.OK, mime, stream)
+        return newChunkedResponse(Response.Status.OK, mime, stream).apply {
+            addHeader("X-Content-Type-Options", "nosniff")
+            addHeader("Referrer-Policy", "no-referrer")
+            if (safePath.endsWith(".html")) {
+                addHeader("Cache-Control", "no-store")
+                addHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; " +
+                    "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; " +
+                    "frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'")
+            }
+        }
     }
 
     private fun json(value: JSONObject): Response = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", value.toString())
     private fun jsonError(message: String, status: Response.IStatus): Response = newFixedLengthResponse(status, "application/json; charset=utf-8", JSONObject().put("error", message).toString())
 
-    companion object { const val PORT = 47631 }
+    companion object {
+        const val PORT = 47631
+        const val HOST = "127.0.0.1:$PORT"
+    }
 }
 

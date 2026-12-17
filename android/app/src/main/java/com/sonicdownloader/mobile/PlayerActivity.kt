@@ -131,6 +131,7 @@ class PlayerActivity : Activity() {
         }, dp(48), dp(52))
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun buildVideo(root: FrameLayout) {
         val engine = ExoPlayer.Builder(this).setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true).build()
