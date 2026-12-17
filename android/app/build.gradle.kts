@@ -42,8 +42,8 @@ android {
         applicationId = "com.sonicdownloader.mobile"
         minSdk = 29
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.3.2"
+        versionCode = 24
+        versionName = "1.4.0"
         resValue("string", "engine_version", engineVersion)
     }
 
@@ -68,6 +68,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // Keep the downloader's JSON and archive parsers and Media3's Guava dependency patched.
     implementation(platform("com.fasterxml.jackson:jackson-bom:2.23.1"))
     constraints {

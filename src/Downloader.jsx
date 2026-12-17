@@ -5,6 +5,7 @@ import SharedLinks from './SharedLinks.jsx';
 import PatchNotes from './PatchNotes.jsx';
 import { reviewFirst, TorrentControls, TorrentFiles, TorrentStats } from './TorrentTools.jsx';
 import { planDirectLinks } from './downloads/directLinks.js';
+import { TransferOverview, TransferProgress } from './DirectTransfers.jsx';
 import AndroidAlerts from './AndroidAlerts.jsx';
 import AndroidHome, { Appearance, loadAppearance, prioritize, requeueFailed } from './AndroidHome.jsx';
 import { deliverDownload } from './platform/download.js';
@@ -207,6 +208,7 @@ const Downloader = () => {
   const [torrentTasks, setTorrentTasks] = useState([]);
   const [torrentMessage, setTorrentMessage] = useState('');
   const [managedFilter, setManagedFilter] = useState('all');
+  const [managedQuery, setManagedQuery] = useState('');
   const [managedSchedule, setManagedSchedule] = useState('');
   const [repeatLinks, setRepeatLinks] = useState(null);
   useEffect(() => { setRepeatLinks(null); }, [managedInput, managedSchedule, activeSection]);
@@ -517,11 +519,25 @@ const Downloader = () => {
     setManagedInput(current => current ? current + '\n' + clipboard : clipboard);
   };
 
+  const visibleTransfers = managedTasks.filter(task =>
+    (managedFilter === 'all' || task.status === managedFilter || task.category === managedFilter) &&
+    task.filename.toLowerCase().includes(managedQuery.trim().toLowerCase()));
+
+  const pauseAllDirect = paused => {
+    if (!getAndroidBridge()?.pauseAllDirectDownloads?.(paused)) {
+      setManagedMessage('Could not update the direct downloads.');
+      return;
+    }
+    // The live counts reflect the result, including after the last file finishes.
+    setManagedMessage('');
+    window.setTimeout(refreshManagedDownloads, 180);
+  };
+
   const manageDirectDownload = (id, action) => {
     const bridge = getAndroidBridge();
     if (!bridge || typeof bridge.controlManagedDownload !== 'function') return;
     if (!bridge.controlManagedDownload(id, action)) setManagedMessage('Could not update that download.');
-    else setManagedMessage('Download ' + (action === 'remove' ? 'removed from the manager.' : action + ' requested.'));
+    else setManagedMessage(action === 'remove' ? 'Removed from the manager.' : '');
     window.setTimeout(refreshManagedDownloads, 180);
   };
 
@@ -1646,7 +1662,7 @@ const Downloader = () => {
         </section>}
 
         {isAndroidApp && <section className="workspace-panel direct-manager-panel" id="manager" aria-label="Direct file download manager">
-          <div className="workspace-heading"><div><span className="panel-kicker">06 / DIRECT FILE TRANSFERS</span><h2>Download manager</h2></div><span className="panel-chip">{managedTasks.filter(task => ['queued', 'downloading', 'scheduled'].includes(task.status)).length} ACTIVE</span></div>
+          <div className="workspace-heading"><div><span className="panel-kicker">06 / DIRECT FILE TRANSFERS</span><h2>Download manager</h2></div><span className="panel-chip">{managedTasks.filter(task => task.status === 'downloading').length} ACTIVE</span></div>
           <p className="workspace-note">Manage direct file links separately from media downloads. Transfers run in the background, can resume when the server supports byte ranges, and save to Downloads/Sonic.</p>
           <div className="workspace-actions"><button type="button" className="neon-button neon-button--primary" onClick={() => getAndroidBridge()?.openDownloadBrowser?.('')}>OPEN DOWNLOAD BROWSER ↗</button></div>
           <label className="workspace-label" htmlFor="managed-download-urls">DIRECT FILE LINKS · ONE PER LINE</label>
@@ -1679,16 +1695,17 @@ const Downloader = () => {
             </div>
           </section>}
           {managedMessage && <p className="managed-download-message" role="status" aria-live="polite">{managedMessage}</p>}
+          <TransferOverview tasks={managedTasks} onPause={pauseAllDirect} />
           <div className="managed-download-toolbar">
             <label className="workspace-label" htmlFor="managed-download-filter">FILTER FILES</label>
             <select id="managed-download-filter" value={managedFilter} onChange={event => setManagedFilter(event.target.value)}>
-              {['all', 'downloading', 'queued', 'scheduled', 'completed', 'failed', 'audio', 'video', 'images', 'documents', 'archives', 'other'].map(category => <option key={category} value={category}>{category === 'all' ? 'All downloads' : category[0].toUpperCase() + category.slice(1)}</option>)}
+              {['all', 'downloading', 'queued', 'scheduled', 'paused', 'completed', 'failed', 'cancelled', 'audio', 'video', 'images', 'documents', 'archives', 'other'].map(category => <option key={category} value={category}>{category === 'all' ? 'All downloads' : category[0].toUpperCase() + category.slice(1)}</option>)}
             </select>
             <button type="button" className="text-button" onClick={() => managedTasks.filter(task => task.status === 'completed').forEach(task => manageDirectDownload(task.id, 'remove'))}>CLEAR FINISHED</button>
           </div>
+          {(managedTasks.length > 1 || managedQuery) && <input className="direct-search" type="search" aria-label="Search downloads" placeholder="Search by filename" value={managedQuery} onChange={event => setManagedQuery(event.target.value)} />}
           <div className="managed-download-list">
-            {managedTasks.filter(task => managedFilter === 'all' || task.status === managedFilter || task.category === managedFilter).map(task => {
-              const percent = task.total > 0 ? Math.min(100, Math.round(task.bytes * 100 / task.total)) : 0;
+            {visibleTransfers.map(task => {
               return <article className="managed-download-card" key={task.id}>
                 <div className="managed-download-summary">
                   <span className={'queue-status queue-status--' + task.status}>{task.status.toUpperCase()}</span>
@@ -1697,10 +1714,10 @@ const Downloader = () => {
                   {task.error && <small className="queue-error">{task.error}</small>}
                   {task.status === 'scheduled' && task.scheduledAt > 0 && <small>Starts {new Date(task.scheduledAt).toLocaleString()}</small>}
                 </div>
-                {task.status === 'downloading' && <div className="managed-download-progress" role="progressbar" aria-label={'Download progress for ' + task.filename} aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}><span style={{ width: percent + '%' }} /></div>}
+                <TransferProgress task={task} />
                 <div className="managed-download-actions">
                   {task.status === 'downloading' && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'pause')}>Ⅱ PAUSE</button>}
-                  {['queued', 'scheduled', 'paused'].includes(task.status) && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'resume')}>{task.status === 'scheduled' ? 'START NOW' : '▶ RESUME'}</button>}
+                  {['scheduled', 'paused'].includes(task.status) && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'resume')}>{task.status === 'scheduled' ? 'START NOW' : '▶ RESUME'}</button>}
                   {['failed', 'cancelled'].includes(task.status) && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'retry')}>RETRY</button>}
                   {['queued', 'scheduled', 'downloading', 'paused'].includes(task.status) && <button type="button" className="text-button queue-error" onClick={() => manageDirectDownload(task.id, 'cancel')}>CANCEL</button>}
                   {task.status === 'completed' && task.contentUri && <button type="button" className="text-button" onClick={() => getAndroidBridge().openSavedDownload(task.contentUri)}>OPEN FILE</button>}
@@ -1708,9 +1725,9 @@ const Downloader = () => {
                 </div>
               </article>;
             })}
-            {!managedTasks.some(task => managedFilter === 'all' || task.status === managedFilter || task.category === managedFilter) && <p className="workspace-empty">No downloads in this view yet. Paste a direct file link above to get started.</p>}
+            {!visibleTransfers.length && <p className="workspace-empty">{managedTasks.length ? 'No downloads match this view.' : 'Paste a direct file link above to get started.'}</p>}
           </div>
-          <p className="workspace-note">Up to two direct downloads can run at once. Scheduled items use Android alarms. Some servers do not support resumable byte-range downloads; those links restart if interrupted.</p>
+          <p className="workspace-note">Two files can download at once. If a server cannot confirm the partial file still matches, SONIC restarts it. Scheduled starts use Android alarms.</p>
         </section>}
 
         <section className="workspace-panel" id="queue" aria-label="Download queue">

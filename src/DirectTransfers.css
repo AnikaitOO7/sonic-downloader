@@ -1,0 +1,51 @@
+.direct-overview {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid #274657;
+  border-radius: 16px;
+  background: linear-gradient(118deg, #10293d, #151631 75%);
+  display: grid;
+  gap: 12px;
+}
+.direct-counts, .direct-group-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  color: #b7c8e1;
+  font-size: 12px;
+}
+.direct-counts strong { color: #72eefb; }
+.direct-overview .direct-counts:first-child strong { font-size: 21px; letter-spacing: -.03em; }
+.direct-overview .direct-counts:first-child span { font-size: 10px; letter-spacing: .12em; }
+.direct-group-actions button {
+  flex: 1 1 104px;
+  color: #ddfaff;
+  border: 1px solid #416079;
+  background: #0c1930;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 650;
+  min-height: 46px;
+}
+.direct-group-actions button:active { background: #273958; }
+.direct-progress { display: grid; gap: 9px; }
+.direct-progress .direct-counts b { color: #dda7ff; }
+.direct-progress .managed-download-progress { height: 6px; }
+.direct-unknown span { animation: direct-scan 1.65s ease-in-out infinite alternate; }
+@keyframes direct-scan { to { transform: translateX(185%); } }
+@media (prefers-reduced-motion: reduce) { .direct-unknown span { animation: none; } }
+.sonic-app--android .direct-search {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  font-size: 14px;
+  color: #e9f4ff;
+  background: #080f20;
+  border: 1px solid #33425f;
+  border-radius: 11px;
+  margin-top: 6px;
+}
+.sonic-app--android .direct-search:focus-visible { outline: 2px solid #65f2ff; }

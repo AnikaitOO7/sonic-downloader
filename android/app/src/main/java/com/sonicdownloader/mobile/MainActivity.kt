@@ -451,6 +451,13 @@ class MainActivity : Activity() {
         }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "Could not add that download.").toString() }
 
         @JavascriptInterface
+        fun pauseAllDirectDownloads(paused: Boolean): Boolean = runCatching {
+            val action = if (paused) DirectDownloadService.ACTION_PAUSE_ALL else DirectDownloadService.ACTION_RESUME_ALL
+            DirectDownloadService.start(this@MainActivity, action = action)
+            true
+        }.getOrDefault(false)
+
+        @JavascriptInterface
         fun controlManagedDownload(id: String, action: String): Boolean = runCatching {
             require(id.matches(Regex("[A-Fa-f0-9-]{36}")))
             val serviceAction = when (action) {

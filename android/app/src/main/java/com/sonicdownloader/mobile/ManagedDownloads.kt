@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
@@ -42,19 +43,21 @@ internal data class ManagedDownload(
     val scheduledAt: Long,
     val error: String = "",
     val contentUri: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val validator: String = ""
 ) {
     fun json() = JSONObject().put("id", id).put("url", url).put("filename", filename)
         .put("status", status).put("bytes", bytes).put("total", total).put("category", category)
         .put("scheduledAt", scheduledAt).put("error", error).put("contentUri", contentUri)
-        .put("createdAt", createdAt)
+        .put("createdAt", createdAt).put("validator", validator)
 
     companion object {
         fun from(json: JSONObject) = ManagedDownload(
             id = json.optString("id"), url = json.optString("url"), filename = json.optString("filename"),
             status = json.optString("status", "queued"), bytes = json.optLong("bytes"), total = json.optLong("total"),
             category = json.optString("category", "other"), scheduledAt = json.optLong("scheduledAt"),
-            error = json.optString("error"), contentUri = json.optString("contentUri"), createdAt = json.optLong("createdAt", System.currentTimeMillis())
+            error = json.optString("error"), contentUri = json.optString("contentUri"), createdAt = json.optLong("createdAt", System.currentTimeMillis()),
+            validator = json.optString("validator")
         )
     }
 }
@@ -73,7 +76,42 @@ internal object ManagedDownloadStore {
         }.getOrDefault(emptyList())
     }
 
-    fun serialized(context: Context): String = JSONArray().apply { list(context).forEach { put(it.json()) } }.toString()
+    // Keep frequent speed and progress samples out of the persistent task list.
+    val live = ConcurrentHashMap<String, TransferSample>()
+
+    fun serialized(context: Context): String = JSONArray().apply {
+        val now = SystemClock.elapsedRealtime()
+        list(context).forEach { task ->
+            val item = task.json()
+            item.remove("validator")
+            item.put("canResume", task.validator.isNotBlank())
+            if (task.status == "downloading") live[task.id]?.let { sample ->
+                item.put("bytes", sample.bytes).put("bytesPerSecond", sample.rateAt(now))
+            }
+            put(item)
+        }
+    }.toString()
+
+    fun setAllPaused(context: Context, pause: Boolean): List<String> = synchronized(lock) {
+        val changed = mutableListOf<String>()
+        val next = listUnsafe(context).map { task ->
+            when {
+                pause && task.status in setOf("queued", "downloading") -> {
+                    changed.add(task.id)
+                    task.copy(status = "paused", bytes = part(context, task.id).length(), error = "")
+                }
+                !pause && task.status == "paused" -> {
+                    changed.add(task.id)
+                    task.copy(status = "queued", error = "")
+                }
+                else -> task
+            }
+        }
+        if (changed.isNotEmpty()) write(context, next)
+        changed
+    }
+
+    fun part(context: Context, id: String) = File(context.filesDir, "managed-downloads/$id.part")
 
     fun add(context: Context, url: String, preferredName: String, scheduledAt: Long): String {
         val normalized = URL(url.trim())
@@ -103,7 +141,7 @@ internal object ManagedDownloadStore {
 
     fun remove(context: Context, id: String) = synchronized(lock) {
         write(context, listUnsafe(context).filterNot { it.id == id })
-        File(context.filesDir, "managed-downloads/$id.part").delete()
+        part(context, id).delete()
         cancelAlarm(context, id)
     }
 
@@ -169,9 +207,14 @@ class DirectDownloadService : Service() {
         startAsForeground()
         val id = intent?.getStringExtra(EXTRA_ID)
         when (intent?.action) {
+            ACTION_PAUSE_ALL -> ManagedDownloadStore.setAllPaused(this, true).forEach { connections.remove(it)?.disconnect() }
+            ACTION_RESUME_ALL -> ManagedDownloadStore.setAllPaused(this, false)
             ACTION_PAUSE -> id?.let { control(it, "paused") }
             ACTION_CANCEL -> id?.let { control(it, "cancelled") }
-            ACTION_RESUME, ACTION_RETRY -> id?.let { ManagedDownloadStore.update(this, it) { task -> task.copy(status = "queued", error = "", scheduledAt = 0) } }
+            ACTION_RESUME, ACTION_RETRY -> id?.let { ManagedDownloadStore.update(this, it) { task ->
+                if (task.status in setOf("paused", "scheduled", "failed", "cancelled"))
+                    task.copy(status = "queued", error = "", scheduledAt = 0) else task
+            } }
             ACTION_REMOVE -> id?.let { control(it, "cancelled"); ManagedDownloadStore.remove(this, it) }
         }
         pump()
@@ -179,8 +222,15 @@ class DirectDownloadService : Service() {
     }
 
     private fun control(id: String, state: String) {
-        ManagedDownloadStore.update(this, id) { it.copy(status = state, error = if (state == "cancelled") "Cancelled." else "") }
+        val part = ManagedDownloadStore.part(this, id)
+        val task = ManagedDownloadStore.update(this, id) {
+            if (it.status !in setOf("downloading", "queued", "paused", "scheduled")) it
+            else if (state == "cancelled") it.copy(status = state, bytes = 0, error = "Cancelled.", validator = "")
+            else it.copy(status = state, bytes = part.length(), error = "")
+        }
+        if (task?.status != state) return
         connections.remove(id)?.disconnect()
+        if (state == "cancelled") part.delete()
     }
 
     private fun pump() {
@@ -201,87 +251,116 @@ class DirectDownloadService : Service() {
 
     private fun runTask(id: String) {
         try {
-            val original = ManagedDownloadStore.list(this).firstOrNull { it.id == id } ?: return
             val started = ManagedDownloadStore.update(this, id) { if (it.status == "queued") it.copy(status = "downloading", error = "") else it }
             if (started?.status != "downloading") return
-            download(original)
+            download(started)
         } catch (error: Throwable) {
-            val current = ManagedDownloadStore.list(this).firstOrNull { it.id == id }
-            if (current?.status == "downloading") {
-                ManagedDownloadStore.update(this, id) { it.copy(status = "failed", error = error.message?.take(220) ?: "Download failed.") }
+            ManagedDownloadStore.update(this, id) {
+                if (it.status != "downloading") it else it.copy(status = "failed",
+                    bytes = ManagedDownloadStore.part(this, id).length(), error = error.message?.take(220) ?: "Download failed.")
             }
         } finally {
             connections.remove(id)?.disconnect()
+            ManagedDownloadStore.live.remove(id)
+            val current = ManagedDownloadStore.list(this).firstOrNull { it.id == id }
+            if (current == null || current.status == "cancelled") ManagedDownloadStore.part(this, id).delete()
             active.remove(id)
             updateNotification()
             pump()
         }
     }
 
-    private fun download(task: ManagedDownload) {
-        val folder = File(filesDir, "managed-downloads").apply { mkdirs() }
-        val part = File(folder, "${task.id}.part")
-        var offset = part.length()
-        var connection: HttpURLConnection? = null
+    private fun download(task: ManagedDownload, allowResume: Boolean = true) {
+        val part = ManagedDownloadStore.part(this, task.id)
+        val folder = requireNotNull(part.parentFile).apply { mkdirs() }
+        var offset = if (allowResume) DirectTransfer.resumeOffset(part.length(), task.total, task.validator) else 0L
+        val connection = URL(task.url).openConnection() as HttpURLConnection
+        connections[task.id] = connection
         try {
-            connection = URL(task.url).openConnection() as HttpURLConnection
             connection.connectTimeout = 20_000
             connection.readTimeout = 30_000
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", "SONIC-Downloader/1.0 (Android)")
             connection.setRequestProperty("Accept", "*/*")
-            if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
-            connections[task.id] = connection
-            if (ManagedDownloadStore.list(this).none { it.id == task.id && it.status == "downloading" }) return
-            connection.connect()
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("Server returned HTTP $code ${connection.responseMessage ?: ""}".trim())
-            if (offset > 0 && code != HttpURLConnection.HTTP_PARTIAL) {
-                part.delete()
-                offset = 0
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0) {
+                connection.setRequestProperty("Range", "bytes=$offset-")
+                connection.setRequestProperty("If-Range", task.validator)
             }
-            val contentRange = connection.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: -1L
+            if (ManagedDownloadStore.list(this).none { it.id == task.id && it.status == "downloading" }) return
+            val code = connection.responseCode
             val length = connection.getHeaderFieldLong("Content-Length", -1L)
-            val total = if (contentRange >= 0) contentRange else if (length >= 0) length + offset else -1L
-            // Staging and publishing to Downloads both occupy space until the copy completes.
+            val validator = DirectTransfer.validator(connection)
+            val partial = if (code == HttpURLConnection.HTTP_PARTIAL)
+                DirectTransfer.verifiedTotal(offset, task.total, task.validator, validator,
+                    connection.getHeaderField("Content-Range"), length) else null
+            if (offset > 0 && (code == 416 || (code == HttpURLConnection.HTTP_PARTIAL && partial == null))) {
+                // Refuse to join incompatible pieces. Make at most one clean request.
+                if (connections.remove(task.id, connection)) {
+                    connection.disconnect()
+                    download(task, allowResume = false)
+                }
+                return
+            }
+            val total = when {
+                partial != null -> partial
+                code == HttpURLConnection.HTTP_OK -> {
+                    offset = 0
+                    length
+                }
+                code == HttpURLConnection.HTTP_PARTIAL -> error("The server returned an invalid file range.")
+                else -> error("Server returned HTTP $code ${connection.responseMessage ?: ""}".trim())
+            }
+            if (connections[task.id] !== connection) return
+            // The old bytes cannot be paired with the new validator, even after a process restart.
+            if (offset == 0L && part.exists()) check(part.delete()) { "Could not restart this transfer." }
             if (total > 0) {
                 val free = folder.usableSpace
                 check(total <= free && total - offset <= free - total) {
                     "Not enough space to download and save this file. Free some storage, then retry."
                 }
             }
-            val disposition = connection.getHeaderField("Content-Disposition")
             val mime = connection.contentType
-            val filename = chooseFilename(task.filename, task.url, disposition, mime)
-            ManagedDownloadStore.update(this, task.id) { it.copy(filename = filename, category = categoryFor(filename), total = total, bytes = offset) }
+            val filename = chooseFilename(task.filename, task.url, connection.getHeaderField("Content-Disposition"), mime)
+            val current = ManagedDownloadStore.update(this, task.id) {
+                if (it.status != "downloading") it else it.copy(filename = filename, category = categoryFor(filename),
+                    total = total, bytes = offset, validator = validator)
+            }
+            if (current?.status != "downloading" || connections[task.id] !== connection) return
+            val meter = TransferMeter(offset, SystemClock.elapsedRealtime())
             val buffer = ByteArray(64 * 1024)
-            var lastUpdate = 0L
             connection.inputStream.use { input -> FileOutputStream(part, offset > 0).use { output ->
-                while (true) {
-                    if (connections[task.id] !== connection) return
+                while (connections[task.id] === connection) {
                     val read = input.read(buffer)
+                    if (connections[task.id] !== connection) return
                     if (read < 0) break
+                    check(total < 0 || read <= total - offset) { "Server sent more data than expected." }
                     output.write(buffer, 0, read)
                     offset += read
-                    val now = System.currentTimeMillis()
-                    if (now - lastUpdate > 500) {
-                        val bytes = offset
-                        ManagedDownloadStore.update(this, task.id) { it.copy(bytes = bytes, total = total) }
-                        lastUpdate = now
+                    meter.sample(offset, SystemClock.elapsedRealtime())?.let { sample ->
+                        ManagedDownloadStore.live[task.id] = sample
                         updateNotification()
                     }
                 }
                 output.fd.sync()
             } }
-            val state = ManagedDownloadStore.list(this).firstOrNull { it.id == task.id }?.status
-            if (state != "downloading") return
-            if (total >= 0 && part.length() != total) throw IllegalStateException("The file ended before the full download arrived.")
+            if (connections[task.id] !== connection) return
+            check(total < 0 || part.length() == total) { "The file ended before the full download arrived." }
+            ManagedDownloadStore.live[task.id] = TransferSample(offset, 0, SystemClock.elapsedRealtime())
             val uri = saveFile(part, filename, mime)
-            ManagedDownloadStore.update(this, task.id) { it.copy(status = "completed", filename = filename, bytes = part.length(), total = part.length(), contentUri = uri.toString(), error = "") }
+            val result = ManagedDownloadStore.update(this, task.id) {
+                if (it.status != "downloading" || connections[task.id] !== connection) it
+                else it.copy(status = "completed", filename = filename, bytes = offset, total = offset,
+                    contentUri = uri.toString(), error = "", validator = "")
+            }
+            if (result?.contentUri != uri.toString()) {
+                contentResolver.delete(uri, null, null)
+                return
+            }
             part.delete()
             showCompletion(filename)
         } finally {
-            connections.remove(task.id)?.disconnect()
+            if (connections.remove(task.id, connection)) connection.disconnect()
         }
     }
 
@@ -296,8 +375,11 @@ class DirectDownloadService : Service() {
         }
         val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Android could not create the destination file.")
         try {
-            contentResolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } } ?: error("Android could not open the saved file.")
-            contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val copied = contentResolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
+            check(copied == source.length()) { "Android could not save the complete file." }
+            check(contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1) {
+                "Android could not publish the saved file."
+            }
             return uri
         } catch (error: Throwable) {
             contentResolver.delete(uri, null, null)
@@ -337,9 +419,12 @@ class DirectDownloadService : Service() {
     private fun updateNotification() {
         val current = ManagedDownloadStore.list(this).filter { it.status == "downloading" }
         val percent = if (current.isEmpty() || current.any { it.total <= 0 }) null else
-            (100.0 * current.sumOf { it.bytes } / current.sumOf { it.total }).toInt().coerceIn(0, 100)
+            (100.0 * current.sumOf { ManagedDownloadStore.live[it.id]?.bytes ?: it.bytes } / current.sumOf { it.total }).toInt().coerceIn(0, 100)
         val title = current.singleOrNull()?.filename ?: if (current.isEmpty()) "Preparing download" else "Downloading ${current.size} files"
-        val text = percent?.let { "$it% downloaded" } ?: "Downloading · size unknown"
+        val now = SystemClock.elapsedRealtime()
+        val rate = current.sumOf { ManagedDownloadStore.live[it.id]?.rateAt(now) ?: 0L }
+        val text = (percent?.let { "$it% downloaded" } ?: "Downloading · size unknown") +
+            if (rate > 0) " · " + android.text.format.Formatter.formatShortFileSize(this, rate) + "/s" else ""
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification(title, text, percent))
     }
 
@@ -378,6 +463,8 @@ class DirectDownloadService : Service() {
         private const val CHANNEL_ID = "sonic-direct-downloads"
         private const val NOTIFICATION_ID = 47632
         const val ACTION_START = "com.sonicdownloader.mobile.managed.START"
+        const val ACTION_PAUSE_ALL = "com.sonicdownloader.mobile.managed.PAUSE_ALL"
+        const val ACTION_RESUME_ALL = "com.sonicdownloader.mobile.managed.RESUME_ALL"
         const val ACTION_PAUSE = "com.sonicdownloader.mobile.managed.PAUSE"
         const val ACTION_CANCEL = "com.sonicdownloader.mobile.managed.CANCEL"
         const val ACTION_RESUME = "com.sonicdownloader.mobile.managed.RESUME"
