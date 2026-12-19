@@ -18,11 +18,14 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
+import androidx.core.net.toUri
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
@@ -35,6 +38,14 @@ class PlayerActivity : Activity() {
     private lateinit var uri: Uri
     private lateinit var filename: String
     private var audio = false
+    private var reconnect = false
+    private var requestedQueue: List<AudioTrack>? = null
+    private lateinit var trackTitle: TextView
+    private lateinit var queueRow: LinearLayout
+    private lateinit var queueButton: TextView
+    private var queueDialog: AlertDialog? = null
+    private lateinit var previous: ImageButton
+    private lateinit var next: ImageButton
     private var motion = false
     private var video: ExoPlayer? = null
     private var service: AudioPlaybackService? = null
@@ -71,7 +82,13 @@ class PlayerActivity : Activity() {
             val owner = (binder as AudioPlaybackService.LocalBinder).service
             service = owner
             owner.engine.addListener(listener)
-            owner.open(uri, filename)
+            // Returning from the background must not rewind to the original track.
+            if (!reconnect || owner.engine.mediaItemCount == 0) {
+                val tracks = requestedQueue
+                owner.open(tracks ?: listOf(AudioTrack(uri.toString(), filename)), tracks != null)
+                requestedQueue = null
+            }
+            reconnect = true
             refreshAudio()
         }
         override fun onServiceDisconnected(name: ComponentName) {
@@ -90,6 +107,11 @@ class PlayerActivity : Activity() {
         uri = source
         filename = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Now playing" }
         audio = intent.getBooleanExtra(EXTRA_IS_AUDIO, false)
+        reconnect = intent.getBooleanExtra(EXTRA_REOPEN, false) || savedInstanceState?.getBoolean(EXTRA_REOPEN) == true
+        if (intent.hasExtra(EXTRA_QUEUE) && intent.getLongExtra(EXTRA_QUEUE, 0) == requestNumber) {
+            requestedQueue = pendingQueue
+            pendingQueue = null
+        }
         motion = ValueAnimator.areAnimatorsEnabled() && !preferences.getBoolean("still", false)
         val root = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -119,11 +141,12 @@ class PlayerActivity : Activity() {
                 letterSpacing = .13f
                 gravity = Gravity.START
             })
-            addView(label(filename, 15f, white).apply {
+            trackTitle = label(filename, 15f, white).apply {
                 gravity = Gravity.START
                 setPadding(0, dp(3), 0, 0)
                 ellipsize = TextUtils.TruncateAt.END
-            })
+            }
+            addView(trackTitle)
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         if (audio) addView(control("■", "Stop playback", 19f) {
             service?.stopAudio()
@@ -153,13 +176,52 @@ class PlayerActivity : Activity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(panel, MATCH_PARENT, MATCH_PARENT)
         panel.addView(header(), MATCH_PARENT, dp(60))
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        panel.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         disc = SonicDisc(this)
-        panel.addView(disc, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        body.addView(disc, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), 0, dp(18), dp(8))
         }
-        panel.addView(controls, MATCH_PARENT, WRAP_CONTENT)
+        val scroll = ScrollView(this).apply { addView(controls, MATCH_PARENT, WRAP_CONTENT) }
+        body.addView(scroll, MATCH_PARENT, WRAP_CONTENT)
+        body.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val wide = view.width >= dp(560) && view.width > view.height
+            if (wide != (body.orientation == LinearLayout.HORIZONTAL)) {
+                body.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                disc.layoutParams = if (wide) weighted() else LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)
+                scroll.layoutParams = if (wide) LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.25f)
+                    else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+                scroll.scrollTo(0, 0)
+            }
+        }
+        previous = skipButton(android.R.drawable.ic_media_previous, "Previous track", -1)
+        next = skipButton(android.R.drawable.ic_media_next, "Next track", 1)
+        queueButton = control("Queue", "View play queue", 14f) {
+            val engine = service?.engine ?: return@control
+            val titles = List(engine.mediaItemCount) { index ->
+                "${index + 1}. ${engine.getMediaItemAt(index).mediaMetadata.title}"
+            }
+            queueDialog = pick("Play queue", titles, engine.currentMediaItemIndex) { index -> service?.jump(index) }
+                .also { dialog -> dialog.setOnDismissListener { queueDialog = null } }
+        }.apply {
+            background = GradientDrawable().apply {
+                setColor(0xff10263c.toInt())
+                setStroke(dp(1), 0xff28566e.toInt())
+                cornerRadius = dp(24).toFloat()
+            }
+        }
+        queueRow = row().apply {
+            visibility = View.GONE
+            addView(previous, weighted())
+            addView(queueButton, LinearLayout.LayoutParams(0, MATCH_PARENT, 2f))
+            addView(next, weighted())
+        }
+        controls.addView(queueRow, MATCH_PARENT, dp(48))
         seek = SeekBar(this).apply {
             max = 1000
             contentDescription = "Playback position"
@@ -190,7 +252,7 @@ class PlayerActivity : Activity() {
             service?.engine?.apply {
                 if (isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)) pause()
                 else {
-                    if (playbackState == Player.STATE_ENDED) seekTo(0)
+                    if (playbackState == Player.STATE_ENDED) seekToDefaultPosition(0)
                     if (playbackState == Player.STATE_IDLE) prepare()
                     play()
                 }
@@ -216,7 +278,13 @@ class PlayerActivity : Activity() {
             pick("Playback speed", speeds.map { speedLabel(it) }) { service?.engine?.setPlaybackSpeed(speeds[it]) }
         }
         repeat = control("Loop", "Repeat track") {
-            service?.engine?.apply { repeatMode = if (repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE }
+            service?.engine?.apply {
+                repeatMode = when (repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
+                    Player.REPEAT_MODE_ONE -> if (mediaItemCount > 1) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            }
         }
         timer = control("Sleep", "Sleep timer") {
             val times = listOf(0, 1, 5, 15, 30, 45, 60)
@@ -236,21 +304,40 @@ class PlayerActivity : Activity() {
         }, MATCH_PARENT, dp(52))
     }
 
+    private fun skipButton(icon: Int, description: String, delta: Int) = ImageButton(this).apply {
+        setImageResource(icon)
+        setColorFilter(cyan)
+        setBackgroundResource(android.R.drawable.list_selector_background)
+        contentDescription = description
+        setOnClickListener {
+            val owner = service ?: return@setOnClickListener
+            val index = if (delta < 0) owner.engine.previousMediaItemIndex else owner.engine.nextMediaItemIndex
+            owner.jump(index)
+        }
+    }
+
     private fun seekToFraction(value: Int) {
         service?.engine?.apply { if (duration > 0) seekTo(duration * value / 1000) }
     }
 
-    private fun pick(title: String, items: List<String>, choose: (Int) -> Unit) {
-        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+    private fun pick(title: String, items: List<String>, current: Int? = null, choose: (Int) -> Unit): AlertDialog {
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setCustomTitle(label(title, 18f, cyan).apply {
                 setPadding(dp(20), dp(20), dp(20), dp(12))
                 gravity = Gravity.START
-            }).setItems(items.toTypedArray()) { _, index -> choose(index) }.show()
+            })
+        if (current == null) builder.setItems(items.toTypedArray()) { _, index -> choose(index) }
+        else builder.setSingleChoiceItems(items.toTypedArray(), current) { dialog, index ->
+            dialog.dismiss()
+            choose(index)
+        }
+        val dialog = builder.show()
         dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
             setColor(0xff101b31.toInt())
             setStroke(dp(1), 0xff336179.toInt())
             cornerRadius = dp(20).toFloat()
         })
+        return dialog
     }
 
     private val tick = Runnable { updateTime() }
@@ -274,16 +361,48 @@ class PlayerActivity : Activity() {
 
     private fun refreshAudio() {
         val engine = service?.engine ?: return
+        val title = engine.currentMediaItem?.mediaMetadata?.title
+        if (title != null && title != trackTitle.text) {
+            trackTitle.text = title
+            if (motion) {
+                trackTitle.alpha = .35f
+                trackTitle.animate().alpha(1f).setDuration(180).start()
+            }
+        }
+        val count = engine.mediaItemCount
+        queueRow.visibility = if (count > 1) View.VISIBLE else View.GONE
+        if (count > 1) {
+            val position = engine.currentMediaItemIndex + 1
+            queueButton.text = getString(R.string.queue_position, position, count)
+            queueButton.contentDescription = getString(R.string.queue_description, position, count)
+            queueDialog?.listView?.let { list ->
+                if (list.checkedItemPosition != engine.currentMediaItemIndex) list.setItemChecked(engine.currentMediaItemIndex, true)
+            }
+            previous.isEnabled = engine.hasPreviousMediaItem()
+            next.isEnabled = engine.hasNextMediaItem()
+            previous.alpha = if (previous.isEnabled) 1f else .25f
+            next.alpha = if (next.isEnabled) 1f else .25f
+        }
         val active = engine.isPlaying || (engine.playWhenReady && engine.playbackState == Player.STATE_BUFFERING)
         play.text = if (active) "Ⅱ" else "▶"
         play.contentDescription = if (active) "Pause" else "Play"
         disc.spinning(motion && engine.isPlaying)
         speed.text = speedLabel(engine.playbackParameters.speed)
-        val looping = engine.repeatMode == Player.REPEAT_MODE_ONE
-        repeat.text = if (looping) "Loop on" else "Loop"
+        val looping = engine.repeatMode != Player.REPEAT_MODE_OFF
+        repeat.text = when (engine.repeatMode) {
+            Player.REPEAT_MODE_ONE -> "Loop one"
+            Player.REPEAT_MODE_ALL -> "Loop all"
+            else -> "Loop"
+        }
+        repeat.contentDescription = "Repeat mode: " + if (looping) repeat.text else "off"
         repeat.isSelected = looping
         repeat.setTextColor(if (looping) cyan else muted)
         updateTime()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(EXTRA_REOPEN, reconnect)
     }
 
     override fun onStart() {
@@ -316,6 +435,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        queueDialog?.dismiss()
         video?.release()
         super.onDestroy()
     }
@@ -347,6 +467,21 @@ class PlayerActivity : Activity() {
         return "${seconds / 60}:" + (seconds % 60).toString().padStart(2, '0')
     }
     companion object {
+        const val EXTRA_REOPEN = "com.sonicdownloader.mobile.player.REOPEN"
+        private const val EXTRA_QUEUE = "com.sonicdownloader.mobile.player.QUEUE"
+        // Main-thread one-shot handoff, so large libraries never travel in an Intent.
+        private var pendingQueue: List<AudioTrack>? = null
+        private var requestNumber = 0L
+
+        internal fun startQueue(activity: Activity, tracks: List<AudioTrack>) {
+            pendingQueue = tracks
+            activity.startActivity(Intent(activity, PlayerActivity::class.java)
+                .setData(tracks.first().id.toUri())
+                .putExtra(EXTRA_TITLE, tracks.first().title)
+                .putExtra(EXTRA_IS_AUDIO, true)
+                .putExtra(EXTRA_QUEUE, ++requestNumber))
+        }
+
         const val EXTRA_TITLE = "com.sonicdownloader.mobile.player.TITLE"
         const val EXTRA_IS_AUDIO = "com.sonicdownloader.mobile.player.IS_AUDIO"
     }

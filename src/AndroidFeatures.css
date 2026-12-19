@@ -50,6 +50,35 @@
   overflow-wrap: anywhere;
 }
 .file-summary { padding: 12px 0; }
+.library-playback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 2px 0 18px;
+}
+.library-playback button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1 1 104px;
+  min-height: 48px;
+  border-radius: 14px;
+  background: #191730;
+  border: 1px solid #554675;
+  color: #decaff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+.library-playback button:first-child {
+  flex-grow: 1.4;
+  color: #081529;
+  background: linear-gradient(110deg, #70f6ff, #b6baff);
+  border-color: transparent;
+}
+.library-playback button:disabled { opacity: .5; }
+.library-playback button:active { filter: brightness(.85); }
 .phone-file, .shared-links article { padding: 16px 0 10px; border-top: 1px solid #203047; }
 .phone-file-info {
   display: grid;

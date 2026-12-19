@@ -71,6 +71,15 @@ function AndroidLibrary({ formatBytes, history }) {
     return filtered;
   }, [files, category, favorites, query, sort]);
 
+  const tracks = useMemo(() => matches.filter(file => file.type === 'Audio').map(file => file.id), [matches]);
+
+  function playQueue(shuffle) {
+    setStatus('');
+    try {
+      if (!bridge.playAudioQueue(JSON.stringify(tracks), shuffle)) throw new Error();
+    } catch { setStatus('Could not open this queue. Refresh your library and try again.'); }
+  }
+
   function updateView(setValue, value) {
     setValue(value);
     setLimit(pageSize);
@@ -127,6 +136,18 @@ function AndroidLibrary({ formatBytes, history }) {
     <p role="status" className="file-summary">{status || (loading ? 'Reading saved files…' :
       matches.length ? matches.length + (matches.length === 1 ? ' file' : ' files') + ' · ' + formatBytes(matches.reduce((sum, file) => sum + file.size, 0))
         : query.trim() ? 'No matching files. Try another search.' : category === 'Favorites' ? 'Tap the star on a file to keep it here.' : 'No files in this view yet.')}</p>
+    {tracks.length > 1 && typeof bridge?.playAudioQueue === 'function' &&
+      <div className="library-playback" role="group" aria-label="Play matching audio">
+        <button type="button" disabled={loading} onClick={() => playQueue(false)}>
+          <span aria-hidden="true">▶</span> Play all · {tracks.length}
+        </button>
+        <button type="button" disabled={loading} onClick={() => playQueue(true)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3-1 5-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3" />
+          </svg> Shuffle
+        </button>
+      </div>}
     {matches.slice(0, limit).map(file => (
       <article key={file.id} className="phone-file">
         <div className="phone-file-info">

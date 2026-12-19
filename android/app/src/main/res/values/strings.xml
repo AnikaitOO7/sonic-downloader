@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">SONIC: The Ultimate Manager</string>
+    <string name="queue_position">Queue %1$d / %2$d</string>
+    <string name="queue_description">View play queue, track %1$d of %2$d</string>
 </resources>

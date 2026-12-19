@@ -2,7 +2,7 @@ package com.sonicdownloader.mobile
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
@@ -44,6 +44,10 @@ class AudioPlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, engine).build()
         addSession(session)
         engine.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null) updatePlayerLink(mediaItem)
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED || state == Player.STATE_IDLE) setTimer(0)
             }
@@ -56,14 +60,19 @@ class AudioPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun open(uri: Uri, title: String) {
-        val reopen = Intent(this, PlayerActivity::class.java).setData(uri)
+    private fun updatePlayerLink(item: MediaItem) {
+        val reopen = Intent(this, PlayerActivity::class.java).setData(item.mediaId.toUri())
             .putExtra(PlayerActivity.EXTRA_IS_AUDIO, true)
-            .putExtra(PlayerActivity.EXTRA_TITLE, title)
+            .putExtra(PlayerActivity.EXTRA_TITLE, item.mediaMetadata.title.toString())
+            .putExtra(PlayerActivity.EXTRA_REOPEN, true)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         session.setSessionActivity(PendingIntent.getActivity(this, 0, reopen,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-        if (engine.currentMediaItem?.mediaId == uri.toString() && engine.playbackState != Player.STATE_IDLE) {
+    }
+
+    internal fun open(tracks: List<AudioTrack>, queue: Boolean) {
+        if (!queue && engine.mediaItemCount == 1 && engine.currentMediaItem?.mediaId == tracks.first().id &&
+            engine.playbackState != Player.STATE_IDLE) {
             if (engine.playbackState == Player.STATE_ENDED) {
                 engine.seekTo(0)
                 engine.play()
@@ -71,9 +80,20 @@ class AudioPlaybackService : MediaSessionService() {
             return
         }
         setTimer(0)
-        val metadata = MediaMetadata.Builder().setTitle(title).setArtist("SONIC").build()
-        engine.setMediaItem(MediaItem.Builder().setMediaId(uri.toString()).setUri(uri).setMediaMetadata(metadata).build())
+        if (queue || engine.repeatMode == Player.REPEAT_MODE_ALL) engine.repeatMode = Player.REPEAT_MODE_OFF
+        engine.shuffleModeEnabled = false
+        engine.setMediaItems(tracks.map { track ->
+            val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist("SONIC").build()
+            MediaItem.Builder().setMediaId(track.id).setUri(track.id).setMediaMetadata(metadata).build()
+        })
         engine.prepare()
+        engine.play()
+    }
+
+    fun jump(index: Int) {
+        if (index !in 0 until engine.mediaItemCount) return
+        engine.seekToDefaultPosition(index)
+        if (engine.playbackState == Player.STATE_IDLE) engine.prepare()
         engine.play()
     }
 

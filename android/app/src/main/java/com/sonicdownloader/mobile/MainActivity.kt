@@ -384,9 +384,32 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun playAudioQueue(idsJson: String, shuffle: Boolean): Boolean = runCatching {
+            val requested = JSONArray(idsJson)
+            require(requested.length() > 0)
+            libraryWorker.execute {
+                val tracks = runCatching {
+                    val files = listSavedDownloads()
+                    val library = List(files.length()) { index ->
+                        val file = files.getJSONObject(index)
+                        AudioTrack(file.getString("id"), file.getString("filename"))
+                    }
+                    AudioQueue.select(List(requested.length()) { requested.getString(it) }, library, shuffle)
+                }.getOrDefault(emptyList())
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (tracks.isEmpty()) {
+                        android.widget.Toast.makeText(this@MainActivity, "No tracks available. Refresh your library.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    } else PlayerActivity.startQueue(this@MainActivity, tracks)
+                }
+            }
+            true
+        }.getOrDefault(false)
+
+        @JavascriptInterface
         fun playSavedDownload(id: String): Boolean = runCatching {
-            val uri = Uri.parse(id)
-            require(uri.scheme == "content" && uri.authority == "media") { "This saved file cannot be played in Sonic." }
+            val uri = libraryUri(id)
             val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH)
             val details = contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
                 if (!cursor.moveToFirst()) null else Pair(
@@ -396,7 +419,7 @@ class MainActivity : Activity() {
             } ?: error("This saved file is no longer available.")
             require(details.second == "Download/Sonic/") { "Sonic can only play files from its own library." }
             val extension = details.first.replace(Regex(""" \(\d+\)$"""), "").substringAfterLast('.', "").lowercase()
-            val audio = extension in setOf("mp3", "m4a", "opus", "ogg", "oga", "wav", "aac", "flac")
+            val audio = AudioQueue.isAudio(details.first)
             require(audio || extension in setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp")) {
                 "This file format is not supported by the Sonic player."
             }
