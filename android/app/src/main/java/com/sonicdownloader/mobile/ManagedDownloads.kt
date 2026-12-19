@@ -13,7 +13,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -23,6 +25,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -44,12 +47,15 @@ internal data class ManagedDownload(
     val error: String = "",
     val contentUri: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val validator: String = ""
+    val validator: String = "",
+    val retries: Int = 0,
+    val retryAt: Long = 0
 ) {
     fun json() = JSONObject().put("id", id).put("url", url).put("filename", filename)
         .put("status", status).put("bytes", bytes).put("total", total).put("category", category)
         .put("scheduledAt", scheduledAt).put("error", error).put("contentUri", contentUri)
         .put("createdAt", createdAt).put("validator", validator)
+        .put("retries", retries).put("retryAt", retryAt)
 
     companion object {
         fun from(json: JSONObject) = ManagedDownload(
@@ -57,7 +63,8 @@ internal data class ManagedDownload(
             status = json.optString("status", "queued"), bytes = json.optLong("bytes"), total = json.optLong("total"),
             category = json.optString("category", "other"), scheduledAt = json.optLong("scheduledAt"),
             error = json.optString("error"), contentUri = json.optString("contentUri"), createdAt = json.optLong("createdAt", System.currentTimeMillis()),
-            validator = json.optString("validator")
+            validator = json.optString("validator"), retries = json.optInt("retries"),
+            retryAt = json.optLong("retryAt")
         )
     }
 }
@@ -84,6 +91,10 @@ internal object ManagedDownloadStore {
         list(context).forEach { task ->
             val item = task.json()
             item.remove("validator")
+            if (task.retryAt > 0) {
+                item.put("retryLimit", DirectRetry.limit)
+                item.put("retrySeconds", (task.retryAt - System.currentTimeMillis() + 999).coerceAtLeast(0) / 1000)
+            }
             item.put("canResume", task.validator.isNotBlank())
             if (task.status == "downloading") live[task.id]?.let { sample ->
                 item.put("bytes", sample.bytes).put("bytesPerSecond", sample.rateAt(now))
@@ -98,7 +109,7 @@ internal object ManagedDownloadStore {
             when {
                 pause && task.status in setOf("queued", "downloading") -> {
                     changed.add(task.id)
-                    task.copy(status = "paused", bytes = part(context, task.id).length(), error = "")
+                    task.copy(status = "paused", retryAt = 0, retries = 0, bytes = part(context, task.id).length(), error = "")
                 }
                 !pause && task.status == "paused" -> {
                     changed.add(task.id)
@@ -145,7 +156,24 @@ internal object ManagedDownloadStore {
         cancelAlarm(context, id)
     }
 
-    fun schedule(context: Context, task: ManagedDownload) {
+    // Android can discard alarms and stop the process while a transfer is active.
+    fun restore(context: Context) {
+        val tasks = list(context)
+        val now = System.currentTimeMillis()
+        var start = tasks.any { it.status == "queued" || it.status == "downloading" }
+        for (task in tasks.filter { it.status == "scheduled" }) {
+            if (task.scheduledAt > now) schedule(context, task)
+            else if (queueIfDue(context, task.id)) start = true
+        }
+        if (start) DirectDownloadService.start(context)
+    }
+
+    fun queueIfDue(context: Context, id: String): Boolean = update(context, id) {
+        if (it.status == "scheduled" && it.scheduledAt <= System.currentTimeMillis())
+            it.copy(status = "queued", scheduledAt = 0) else it
+    }?.status == "queued"
+
+    private fun schedule(context: Context, task: ManagedDownload) {
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, ManagedDownloadAlarmReceiver::class.java).putExtra("taskId", task.id)
         val pending = PendingIntent.getBroadcast(context, task.id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -183,8 +211,10 @@ internal object ManagedDownloadStore {
 class ManagedDownloadAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val taskId = intent?.getStringExtra("taskId") ?: return
-        ManagedDownloadStore.update(context, taskId) { if (it.status == "scheduled") it.copy(status = "queued", scheduledAt = 0) else it }
-        DirectDownloadService.start(context)
+        if (ManagedDownloadStore.queueIfDue(context, taskId)) {
+            // A restricted background start leaves the job queued for the next launch.
+            try { DirectDownloadService.start(context) } catch (_: IllegalStateException) { }
+        }
     }
 }
 
@@ -192,7 +222,9 @@ class DirectDownloadService : Service() {
     private val workers = Executors.newFixedThreadPool(2)
     private val active = ConcurrentHashMap.newKeySet<String>()
     private val connections = ConcurrentHashMap<String, HttpURLConnection>()
-    private val workerLock = Any()
+    private val main = Handler(Looper.getMainLooper())
+    private val retryWakeup = Runnable { pump() }
+    @Volatile private var destroyed = false
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -212,8 +244,12 @@ class DirectDownloadService : Service() {
             ACTION_PAUSE -> id?.let { control(it, "paused") }
             ACTION_CANCEL -> id?.let { control(it, "cancelled") }
             ACTION_RESUME, ACTION_RETRY -> id?.let { ManagedDownloadStore.update(this, it) { task ->
-                if (task.status in setOf("paused", "scheduled", "failed", "cancelled"))
-                    task.copy(status = "queued", error = "", scheduledAt = 0) else task
+                when {
+                    task.status == "queued" && task.retryAt > 0 -> task.copy(retryAt = 0, error = "")
+                    task.status in setOf("paused", "scheduled", "failed", "cancelled") ->
+                        task.copy(status = "queued", error = "", scheduledAt = 0, retries = 0, retryAt = 0)
+                    else -> task
+                }
             } }
             ACTION_REMOVE -> id?.let { control(it, "cancelled"); ManagedDownloadStore.remove(this, it) }
         }
@@ -225,48 +261,66 @@ class DirectDownloadService : Service() {
         val part = ManagedDownloadStore.part(this, id)
         val task = ManagedDownloadStore.update(this, id) {
             if (it.status !in setOf("downloading", "queued", "paused", "scheduled")) it
-            else if (state == "cancelled") it.copy(status = state, bytes = 0, error = "Cancelled.", validator = "")
-            else it.copy(status = state, bytes = part.length(), error = "")
+            else if (state == "cancelled") it.copy(status = state, retryAt = 0, retries = 0, bytes = 0, error = "Cancelled.", validator = "")
+            else it.copy(status = state, retryAt = 0, retries = 0, bytes = part.length(), error = "")
         }
         if (task?.status != state) return
         connections.remove(id)?.disconnect()
         if (state == "cancelled") part.delete()
     }
 
+    // One timer for the next retry. Waiting files do not occupy either worker.
     private fun pump() {
-        synchronized(workerLock) {
-            val pending = ManagedDownloadStore.list(this).filter { it.status == "queued" && it.scheduledAt <= System.currentTimeMillis() && !active.contains(it.id) }.sortedBy { it.createdAt }
-            for (task in pending) {
-                if (active.size >= 2) break
-                if (!active.add(task.id)) continue
-                workers.execute { runTask(task.id) }
+        if (destroyed) return
+        main.removeCallbacks(retryWakeup)
+        val now = System.currentTimeMillis()
+        val pending = ManagedDownloadStore.list(this)
+            .filter { it.status == "queued" && it.id !in active }.sortedBy { it.createdAt }
+        var wakeAt: Long? = null
+        for (task in pending) {
+            if (active.size >= 2) break
+            if (task.retryAt > now) {
+                wakeAt = minOf(wakeAt ?: task.retryAt, task.retryAt)
+                continue
             }
-            if (active.isNotEmpty()) acquireWakeLock() else releaseWakeLock()
-            if (active.isEmpty() && pending.isEmpty()) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            } else updateNotification()
+            active.add(task.id)
+            workers.execute { runTask(task.id) }
+        }
+        if (wakeAt != null) main.postDelayed(retryWakeup, wakeAt - now)
+        if (active.isEmpty() && pending.isEmpty()) {
+            releaseWakeLock()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        } else {
+            acquireWakeLock()
+            updateNotification()
         }
     }
 
     private fun runTask(id: String) {
         try {
-            val started = ManagedDownloadStore.update(this, id) { if (it.status == "queued") it.copy(status = "downloading", error = "") else it }
+            val started = ManagedDownloadStore.update(this, id) { if (it.status == "queued") it.copy(status = "downloading", error = "", retryAt = 0) else it }
             if (started?.status != "downloading") return
             download(started)
         } catch (error: Throwable) {
             ManagedDownloadStore.update(this, id) {
-                if (it.status != "downloading") it else it.copy(status = "failed",
-                    bytes = ManagedDownloadStore.part(this, id).length(), error = error.message?.take(220) ?: "Download failed.")
+                if (it.status != "downloading" || destroyed) return@update it
+                val delay = DirectRetry.delayMillis(error, it.retries)
+                val bytes = ManagedDownloadStore.part(this, id).length()
+                if (delay == null) it.copy(status = "failed", bytes = bytes,
+                    error = error.message?.take(220) ?: "Download failed.")
+                else it.copy(status = "queued", bytes = bytes, retries = it.retries + 1,
+                    retryAt = System.currentTimeMillis() + delay, error = "")
             }
         } finally {
             connections.remove(id)?.disconnect()
             ManagedDownloadStore.live.remove(id)
             val current = ManagedDownloadStore.list(this).firstOrNull { it.id == id }
             if (current == null || current.status == "cancelled") ManagedDownloadStore.part(this, id).delete()
-            active.remove(id)
-            updateNotification()
-            pump()
+            main.post {
+                active.remove(id)
+                pump()
+            }
         }
     }
 
@@ -309,7 +363,7 @@ class DirectDownloadService : Service() {
                     length
                 }
                 code == HttpURLConnection.HTTP_PARTIAL -> error("The server returned an invalid file range.")
-                else -> error("Server returned HTTP $code ${connection.responseMessage ?: ""}".trim())
+                else -> throw TransferHttpError(code, connection.getHeaderField("Retry-After"))
             }
             if (connections[task.id] !== connection) return
             // The old bytes cannot be paired with the new validator, even after a process restart.
@@ -345,7 +399,7 @@ class DirectDownloadService : Service() {
                 output.fd.sync()
             } }
             if (connections[task.id] !== connection) return
-            check(total < 0 || part.length() == total) { "The file ended before the full download arrived." }
+            if (total >= 0 && part.length() != total) throw EOFException("The file ended before the full download arrived.")
             ManagedDownloadStore.live[task.id] = TransferSample(offset, 0, SystemClock.elapsedRealtime())
             val uri = saveFile(part, filename, mime)
             val result = ManagedDownloadStore.update(this, task.id) {
@@ -413,11 +467,23 @@ class DirectDownloadService : Service() {
         .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText(text)
         .setContentIntent(SonicNotifications.open(this, "manager"))
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        .addAction(android.R.drawable.ic_media_pause, "Pause all", PendingIntent.getForegroundService(
+            this, NOTIFICATION_ID, Intent(this, DirectDownloadService::class.java).setAction(ACTION_PAUSE_ALL),
+            PendingIntent.FLAG_IMMUTABLE))
         .setProgress(100, percent ?: 0, percent == null)
         .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_PROGRESS).build()
 
     private fun updateNotification() {
-        val current = ManagedDownloadStore.list(this).filter { it.status == "downloading" }
+        if (destroyed) return
+        val tasks = ManagedDownloadStore.list(this)
+        val current = tasks.filter { it.status == "downloading" }
+        if (current.isEmpty()) {
+            val next = tasks.filter { it.status == "queued" && it.retryAt > 0 }.minByOrNull { it.retryAt } ?: return
+            val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(next.retryAt))
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID,
+                notification(next.filename, "Retry ${next.retries} of ${DirectRetry.limit} at $time"))
+            return
+        }
         val percent = if (current.isEmpty() || current.any { it.total <= 0 }) null else
             (100.0 * current.sumOf { ManagedDownloadStore.live[it.id]?.bytes ?: it.bytes } / current.sumOf { it.total }).toInt().coerceIn(0, 100)
         val title = current.singleOrNull()?.filename ?: if (current.isEmpty()) "Preparing download" else "Downloading ${current.size} files"
@@ -453,6 +519,8 @@ class DirectDownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        destroyed = true
+        main.removeCallbacks(retryWakeup)
         connections.values.forEach { it.disconnect() }
         releaseWakeLock()
         workers.shutdownNow()

@@ -5,6 +5,20 @@ import { TransferOverview, TransferProgress } from './DirectTransfers.jsx';
 
 afterEach(cleanup);
 
+it('keeps partial progress during backoff and clears the countdown on pause', () => {
+  const task = { filename:'test.zip', status:'queued', bytes:256, total:1024, retryAt:10000,
+    retries:1, retryLimit:3, retrySeconds:5 };
+  const { rerender } = render(<TransferProgress task={task} />);
+  expect(screen.getByText('Retry 1 of 3')).toBeVisible();
+  expect(screen.getByText('In 5s')).toBeVisible();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow','25');
+  rerender(<TransferProgress task={{...task, retrySeconds:0}} />);
+  expect(screen.getByText('Waiting for a slot')).toBeVisible();
+  rerender(<TransferProgress task={{...task, status:'paused'}} />);
+  expect(screen.queryByText(/Retry/)).toBeNull();
+  expect(screen.getByText('Paused')).toBeVisible();
+});
+
 it('shows aggregate speed and scopes bulk actions to active, queued and paused items', () => {
   const change = vi.fn();
   const tasks = [{status:'downloading',bytesPerSecond:1024}, {status:'downloading',bytesPerSecond:2048},

@@ -1716,7 +1716,8 @@ const Downloader = () => {
                 </div>
                 <TransferProgress task={task} />
                 <div className="managed-download-actions">
-                  {task.status === 'downloading' && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'pause')}>Ⅱ PAUSE</button>}
+                  {task.status === 'queued' && task.retrySeconds > 0 && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'retry')}>RETRY NOW</button>}
+                  {['downloading', 'queued'].includes(task.status) && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'pause')}>Ⅱ PAUSE</button>}
                   {['scheduled', 'paused'].includes(task.status) && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'resume')}>{task.status === 'scheduled' ? 'START NOW' : '▶ RESUME'}</button>}
                   {['failed', 'cancelled'].includes(task.status) && <button type="button" className="text-button" onClick={() => manageDirectDownload(task.id, 'retry')}>RETRY</button>}
                   {['queued', 'scheduled', 'downloading', 'paused'].includes(task.status) && <button type="button" className="text-button queue-error" onClick={() => manageDirectDownload(task.id, 'cancel')}>CANCEL</button>}

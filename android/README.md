@@ -5,6 +5,8 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 ## Features
 
 - **Download Manager** shows live speed, estimated time remaining, and progress for direct files. Search by filename or use the status and category filters. **Pause all** covers running and queued direct files across all filters. **Resume all** continues paused files. Neither changes scheduled starts, media jobs, or torrents.
+- Direct files retry temporary network failures and selected HTTP errors up to three times after 5, 15 and 45 seconds. SONIC respects longer server waits up to one minute and leaves longer or date-based waits for manual retry. Use **Retry now** to skip a countdown or **Pause all** in the notification to pause the queue.
+- Reopening the app resumes interrupted transfers, starts overdue scheduled files and restores future alarms. Previously paused and cancelled files stay stopped.
 - When resuming, SONIC checks the server’s file identifier and byte range before appending. If the file changed or the server cannot confirm a match, SONIC starts a fresh copy. Cancel removes the temporary file.
 
 - **Torrent Manager → Choose files** fetches metadata before downloading. Select individual files or filter by name and select matches. The picker supports up to 2,000 entries. Magnets need reachable peers to supply metadata. Leave Choose files off to start the full torrent.
@@ -74,7 +76,7 @@ The APKs are written to `app/build/outputs/apk/debug/`. Use `app-arm64-v8a-debug
 
 ### Latest installable build
 
-The [v1.4.0 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.4.0) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
+The [v1.4.1 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.4.1) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
 
 To install and launch on a connected phone or running emulator:
 

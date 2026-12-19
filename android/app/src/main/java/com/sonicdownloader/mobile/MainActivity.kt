@@ -13,6 +13,8 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowInsets
+import android.widget.FrameLayout
 import android.provider.MediaStore
 import android.content.ContentUris
 import android.content.pm.PackageManager
@@ -54,6 +56,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) receiveIntent(intent)
         runCatching { SonicNotifications.initialize(this) }
+        runCatching { ManagedDownloadStore.restore(this) }
         window.statusBarColor = android.graphics.Color.rgb(9, 14, 24)
         window.navigationBarColor = android.graphics.Color.rgb(9, 14, 24)
         try {
@@ -95,7 +98,19 @@ class MainActivity : Activity() {
             addJavascriptInterface(AndroidDownloads(api), "sonicAndroidDownloads")
             loadUrl("http://${LocalApiServer.HOST}/")
         }
-        setContentView(webView)
+        if (Build.VERSION.SDK_INT >= 35) {
+            // Keep the sticky WebView header clear of the status bar in edge-to-edge mode.
+            setContentView(FrameLayout(this).apply {
+                setBackgroundColor(android.graphics.Color.rgb(8, 12, 24))
+                addView(webView)
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val edges = insets.getInsets(WindowInsets.Type.systemBars() or
+                        WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                    view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+                    WindowInsets.CONSUMED
+                }
+            })
+        } else setContentView(webView)
         val updateFilter = IntentFilter(AppUpdateInstallReceiver.ACTION_UPDATE_RESULT)
         ContextCompat.registerReceiver(this, updateResultReceiver, updateFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
         updateReceiverRegistered = true

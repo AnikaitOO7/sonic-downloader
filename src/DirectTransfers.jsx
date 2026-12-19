@@ -33,22 +33,27 @@ export function TransferOverview({ tasks, onPause }) {
 export function TransferProgress({ task }) {
   const { status, filename, total, bytes, bytesPerSecond: rate, canResume } = task;
   const paused = status === 'paused';
-  if (status !== 'downloading' && !paused) return null;
+  const waiting = status === 'queued' && task.retryAt > 0;
+  if (status !== 'downloading' && !paused && !waiting) return null;
   const percent = total > 0 ? Math.min(100, Math.floor(bytes * 100 / total)) : undefined;
   let detail = total > 0 ? 'Estimating time' : 'Size unknown';
   if (rate > 0 && total > bytes) detail = remaining((total - bytes) / rate);
   if (percent === 100) detail = 'Saving file';
   if (paused) detail = bytes > 0 ? (canResume ? 'Partial file kept' : 'Restarts on resume') : 'Waiting to resume';
+  if (waiting) detail = task.retrySeconds > 0 ? 'In ' + task.retrySeconds + 's' : 'Waiting for a slot';
+  const label = waiting ? `Retry ${task.retries} of ${task.retryLimit}` :
+    paused ? 'Paused' : rate > 0 ? speed(rate) : 'Waiting for data';
+  const scanning = percent === undefined && status === 'downloading';
   return <div className="direct-progress">
     <div className="direct-counts">
-      <strong>{paused ? 'Paused' : rate > 0 ? speed(rate) : 'Waiting for data'}</strong>
+      <strong>{label}</strong>
       <span>{detail}</span>
       {percent !== undefined && <b>{percent}%</b>}
     </div>
-    <div className={'managed-download-progress' + (percent === undefined && !paused ? ' direct-unknown' : '')}
+    <div className={'managed-download-progress' + (scanning ? ' direct-unknown' : '')}
       role="progressbar" aria-label={'Download progress for ' + filename}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-      <span style={{ width: (percent ?? (paused ? 0 : 35)) + '%' }} />
+      <span style={{ width: (percent ?? (scanning ? 35 : 0)) + '%' }} />
     </div>
   </div>;
 }
