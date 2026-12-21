@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { readStorage, writeStorage } from './downloads/workspace.js';
 import Playlists from './Playlists.jsx';
+import { usePlayback } from './MiniPlayer.jsx';
 
 const favoritesKey = 'sonic.library.favorites.v1';
 const pageSize = 30;
@@ -17,6 +18,7 @@ function fileType(name) {
 
 function AndroidLibrary({ formatBytes, history, playlistsOpen = false, onShowPlaylists }) {
   const bridge = window.sonicAndroidDownloads;
+  const playback = usePlayback();
   const [files, setFiles] = useState([]);
   const [favorites, setFavorites] = useState(() => {
     const saved = readStorage(favoritesKey, []);
@@ -108,9 +110,15 @@ function AndroidLibrary({ formatBytes, history, playlistsOpen = false, onShowPla
     } catch { setStatus('Could not delete the file. Refresh and try again.'); }
   }
 
+  function canQueue(file) {
+    return file.type === 'Audio' && playback && playback.id !== file.id &&
+      !['Finished', 'Error'].includes(playback.state) && typeof bridge.playNext === 'function';
+  }
+
   function launch(file, share) {
     setStatus('');
     try {
+      if (!share && file.id === playback?.id) return bridge.controlPlayback('open');
       const opened = share ? bridge.shareSavedDownload(file.id)
         : file.type === 'Other' ? bridge.openSavedDownload(file.id) : bridge.playSavedDownload(file.id);
       if (!opened) throw new Error();
@@ -166,8 +174,10 @@ function AndroidLibrary({ formatBytes, history, playlistsOpen = false, onShowPla
           <span>Delete from phone?</span>
           <button type="button" className="text-button" onClick={() => setConfirmId(null)}>KEEP</button>
           <button type="button" className="text-button queue-error" disabled={loading} onClick={() => remove(file)}>DELETE FILE</button>
-        </div> : <div className="file-actions">
-          <button type="button" className="text-button play-media-button" onClick={() => launch(file, false)}>{file.type === 'Other' ? 'OPEN FILE' : 'PLAY IN SONIC'}</button>
+        </div> : <div className={'file-actions' + (canQueue(file) ? ' audio-actions' : '')}>
+          <button type="button" className="text-button play-media-button" onClick={() => launch(file, false)}>{file.type === 'Other' ? 'OPEN FILE' : file.id === playback?.id ? 'OPEN PLAYER' : 'PLAY IN SONIC'}</button>
+          {canQueue(file) && <button type="button" className="text-button play-media-button"
+            onClick={() => { if (!bridge.playNext(file.id)) setStatus('Could not queue this song. Refresh your library.'); }}>PLAY NEXT</button>}
           <button type="button" className="text-button" onClick={() => launch(file, true)}>SHARE</button>
           <button type="button" className="text-button queue-error" onClick={() => setConfirmId(file.id)}>DELETE</button>
         </div>}

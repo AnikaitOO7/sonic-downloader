@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import AndroidLibrary from './AndroidLibrary.jsx';
+import MiniPlayer from './MiniPlayer.jsx';
 import SharedLinks from './SharedLinks.jsx';
 import PatchNotes from './PatchNotes.jsx';
 import { reviewFirst, TorrentControls, TorrentFiles, TorrentStats } from './TorrentTools.jsx';
@@ -2056,6 +2057,7 @@ const Downloader = () => {
         <span>SONIC / THE ULTIMATE MANAGER</span>
         <span>YOUR DOWNLOADS. YOUR DEVICE. YOUR CONTROL.</span>
       </footer>
+      {isAndroidApp && !launchSplashVisible && <MiniPlayer />}
 
     </div>
   );

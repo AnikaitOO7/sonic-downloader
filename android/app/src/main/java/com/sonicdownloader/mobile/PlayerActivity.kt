@@ -249,14 +249,7 @@ class PlayerActivity : Activity() {
             addView(length, dp(50), MATCH_PARENT)
         }, MATCH_PARENT, dp(48))
         play = control("▶", "Play", 26f) {
-            service?.engine?.apply {
-                if (isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)) pause()
-                else {
-                    if (playbackState == Player.STATE_ENDED) seekToDefaultPosition(0)
-                    if (playbackState == Player.STATE_IDLE) prepare()
-                    play()
-                }
-            }
+            service?.togglePlayback()
         }.apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(cyan, 0xffbb9fff.toInt())).apply {
                 shape = GradientDrawable.OVAL

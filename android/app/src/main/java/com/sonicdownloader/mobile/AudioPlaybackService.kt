@@ -59,15 +59,22 @@ class AudioPlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun updatePlayerLink(item: MediaItem) {
-        val reopen = Intent(this, PlayerActivity::class.java).setData(item.mediaId.toUri())
+    internal fun playerIntent(item: MediaItem) =
+        Intent(this, PlayerActivity::class.java).setData(item.mediaId.toUri())
             .putExtra(PlayerActivity.EXTRA_IS_AUDIO, true)
             .putExtra(PlayerActivity.EXTRA_TITLE, item.mediaMetadata.title.toString())
             .putExtra(PlayerActivity.EXTRA_REOPEN, true)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        session.setSessionActivity(PendingIntent.getActivity(this, 0, reopen,
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun updatePlayerLink(item: MediaItem) {
+        session.setSessionActivity(PendingIntent.getActivity(this, 0, playerIntent(item),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+    }
+
+    private fun mediaItem(track: AudioTrack): MediaItem {
+        val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist("SONIC").build()
+        return MediaItem.Builder().setMediaId(track.id).setUri(track.id).setMediaMetadata(metadata).build()
     }
 
     internal fun open(tracks: List<AudioTrack>, queue: Boolean) {
@@ -82,12 +89,34 @@ class AudioPlaybackService : MediaSessionService() {
         setTimer(0)
         if (queue || engine.repeatMode == Player.REPEAT_MODE_ALL) engine.repeatMode = Player.REPEAT_MODE_OFF
         engine.shuffleModeEnabled = false
-        engine.setMediaItems(tracks.map { track ->
-            val metadata = MediaMetadata.Builder().setTitle(track.title).setArtist("SONIC").build()
-            MediaItem.Builder().setMediaId(track.id).setUri(track.id).setMediaMetadata(metadata).build()
-        })
+        engine.setMediaItems(tracks.map(::mediaItem))
         engine.prepare()
         engine.play()
+    }
+
+    internal fun playNext(track: AudioTrack): String {
+        val current = engine.currentMediaItem ?: return "Start playback first."
+        if (current.mediaId == track.id) return "Already playing this song."
+        val index = engine.currentMediaItemIndex
+        val existing = (0 until engine.mediaItemCount).firstOrNull { engine.getMediaItemAt(it).mediaId == track.id }
+        when {
+            existing == null -> engine.addMediaItem(index + 1, mediaItem(track))
+            existing < index -> engine.moveMediaItem(existing, index)
+            existing > index + 1 -> engine.moveMediaItem(existing, index + 1)
+        }
+        if (engine.repeatMode == Player.REPEAT_MODE_ONE) engine.repeatMode = Player.REPEAT_MODE_OFF
+        return "Up next · ${track.title}"
+    }
+
+    fun togglePlayback() {
+        with(engine) {
+            if (isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)) pause()
+            else {
+                if (playbackState == Player.STATE_ENDED) seekToDefaultPosition(0)
+                if (playbackState == Player.STATE_IDLE) prepare()
+                play()
+            }
+        }
     }
 
     fun jump(index: Int) {

@@ -39,6 +39,12 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var api: LocalApiServer
     private lateinit var appUpdater: AppUpdater
+    private val playback = PlaybackBarConnection(this) { state ->
+        if (::webView.isInitialized && !isDestroyed && !isFinishing) {
+            val data = JSONObject.quote(state?.toString() ?: "null")
+            webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('sonic-playback', {detail: JSON.parse($data)}))", null)
+        }
+    }
     private val pendingShare = AtomicReference("")
     private val notificationTarget = AtomicReference("")
     private val libraryWorker = Executors.newSingleThreadExecutor()
@@ -183,6 +189,16 @@ class MainActivity : Activity() {
         if (requestCode == 741 && ::webView.isInitialized) {
             webView.evaluateJavascript("window.dispatchEvent(new Event('sonic-alert-permission'))", null)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::webView.isInitialized) playback.start()
+    }
+
+    override fun onStop() {
+        playback.stop()
+        super.onStop()
     }
 
     override fun onBackPressed() {
@@ -382,6 +398,21 @@ class MainActivity : Activity() {
         fun setPlayerMotionReduced(still: Boolean) {
             getSharedPreferences("player", MODE_PRIVATE).edit().putBoolean("still", still).apply()
         }
+
+        @JavascriptInterface
+        fun controlPlayback(action: String) {
+            runOnUiThread { if (hasWindowFocus() || action == "sync") playback.control(action) }
+        }
+
+        @JavascriptInterface
+        fun playNext(id: String): Boolean = runCatching {
+            val uri = libraryUri(id)
+            val title = contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return false
+            require(AudioQueue.isAudio(title))
+            runOnUiThread { if (hasWindowFocus()) playback.playNext(AudioTrack(uri.toString(), title)) }
+            true
+        }.getOrDefault(false)
 
         @JavascriptInterface
         fun playAudioQueue(idsJson: String, shuffle: Boolean): Boolean = runCatching {
