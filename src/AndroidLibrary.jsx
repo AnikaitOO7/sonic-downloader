@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { readStorage, writeStorage } from './downloads/workspace.js';
+import Playlists from './Playlists.jsx';
 
 const favoritesKey = 'sonic.library.favorites.v1';
 const pageSize = 30;
@@ -14,7 +15,7 @@ function fileType(name) {
   return 'Other';
 }
 
-function AndroidLibrary({ formatBytes, history }) {
+function AndroidLibrary({ formatBytes, history, playlistsOpen = false, onShowPlaylists }) {
   const bridge = window.sonicAndroidDownloads;
   const [files, setFiles] = useState([]);
   const [favorites, setFavorites] = useState(() => {
@@ -73,10 +74,10 @@ function AndroidLibrary({ formatBytes, history }) {
 
   const tracks = useMemo(() => matches.filter(file => file.type === 'Audio').map(file => file.id), [matches]);
 
-  function playQueue(shuffle) {
+  function playQueue(shuffle, ids = tracks) {
     setStatus('');
     try {
-      if (!bridge.playAudioQueue(JSON.stringify(tracks), shuffle)) throw new Error();
+      if (!bridge.playAudioQueue(JSON.stringify(ids), shuffle)) throw new Error();
     } catch { setStatus('Could not open this queue. Refresh your library and try again.'); }
   }
 
@@ -117,6 +118,8 @@ function AndroidLibrary({ formatBytes, history }) {
   }
 
   return <section className="phone-library" aria-label="Saved on this phone">
+    {playlistsOpen && status && <p className="file-summary" role="status">{status}</p>}
+    {!playlistsOpen && <>
     <div className="workspace-heading">
       <div><span className="panel-kicker">DOWNLOADS / SONIC</span><h3>Saved on this phone</h3></div>
       <button className="text-button" type="button" onClick={refresh} disabled={loading}>{loading ? 'READING…' : 'REFRESH'}</button>
@@ -148,7 +151,10 @@ function AndroidLibrary({ formatBytes, history }) {
           </svg> Shuffle
         </button>
       </div>}
-    {matches.slice(0, limit).map(file => (
+    </>}
+    {onShowPlaylists && <Playlists active={playlistsOpen} files={files} tracks={tracks}
+      onShow={() => { setStatus(''); onShowPlaylists(); }} onPlay={playQueue} loading={loading} />}
+    {!playlistsOpen && matches.slice(0, limit).map(file => (
       <article key={file.id} className="phone-file">
         <div className="phone-file-info">
           <span className="file-mark" data-kind={file.type} aria-hidden="true">{{ Audio: '♫', Video: '▶', Other: '▤' }[file.type]}</span>
@@ -167,7 +173,7 @@ function AndroidLibrary({ formatBytes, history }) {
         </div>}
       </article>
     ))}
-    {matches.length > limit && <button className="text-button" type="button" onClick={() => setLimit(limit + pageSize)}>SHOW MORE · {matches.length - limit} LEFT</button>}
+    {!playlistsOpen && matches.length > limit && <button className="text-button" type="button" onClick={() => setLimit(limit + pageSize)}>SHOW MORE · {matches.length - limit} LEFT</button>}
   </section>;
 }
 

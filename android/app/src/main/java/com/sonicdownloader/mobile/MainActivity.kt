@@ -189,7 +189,7 @@ class MainActivity : Activity() {
         if (!::webView.isInitialized) return super.onBackPressed()
         webView.evaluateJavascript(
             """(() => {
-                const dialog = document.querySelector('dialog.patch-notes[open]');
+                const dialog = document.querySelector('dialog.patch-notes[open], dialog.playlist-editor[open]');
                 if (!dialog || document.querySelector('dialog.shared-links[open]')) return false;
                 dialog.close();
                 return true;

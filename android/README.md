@@ -19,6 +19,7 @@ SONIC — The Ultimate Manager packages its cyberpunk command deck and local med
 - The direct download manager skips repeated and active links. If a URL is in completed transfers, choose **Skip copies** or **Include copies**. For known file sizes, SONIC checks for space to stage and save the download.
 - Play a saved track in **Library → Files**. Leave the screen to keep listening and use Android’s media controls to pause, resume, or reopen the player. The square stop button ends playback. The spinning record respects **Reduce motion**.
 - **Play all** and **Shuffle** appear for two or more matching songs. Play all follows the library sort order across all pages. Search and Favorites narrow either queue to matching audio. **Queue** opens the track list, and the previous and next buttons skip songs.
+- Use **Save as playlist** to keep a filtered selection of songs, or **Library → Playlists → New playlist** to pick songs individually. **Edit tracks** lets you rename, add, remove and reorder songs. Playback skips unavailable songs. Lists are saved locally in app data and disappear if that data is cleared. Removing a playlist never deletes the files.
 - Tap **Loop** to cycle through repeat one, repeat all and off in a queue. The sleep timer carries across songs. Starting another queue replaces the current one and clears the timer. The queue lives in the playback session and ends when you stop playback or Android clears the process.
 - Change playback speed from 0.5× to 2×, skip ten seconds, repeat a track, or set a sleep timer for 1 to 60 minutes. Opening another track clears the timer.
 - Video pauses when you leave the player and remembers your position unless you are within three seconds of either end.
@@ -78,7 +79,7 @@ The APKs are written to `app/build/outputs/apk/debug/`. Use `app-arm64-v8a-debug
 
 ### Latest installable build
 
-The [v1.5.0 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.5.0) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
+The [v1.6.0 GitHub release](https://github.com/KRISHBHADWAL/sonic-downloader/releases/tag/v1.6.0) includes an arm64 APK for most Android phones and an x86_64 APK for compatible devices and emulators. These direct-install APKs are signed with the development key; app-store distribution requires a production signing key.
 
 To install and launch on a connected phone or running emulator:
 

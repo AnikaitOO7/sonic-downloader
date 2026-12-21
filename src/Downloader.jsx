@@ -1835,9 +1835,11 @@ const Downloader = () => {
         {(!isAndroidApp || activeSection === 'downloads') && <section className="workspace-panel" id="downloads" aria-label={isAndroidApp ? 'Library' : 'Download history'}>
           {isAndroidApp && <div className="library-tabs" role="group" aria-label="Library view">
             <button type="button" aria-pressed={libraryTab === 'files'} onClick={() => setLibraryTab('files')}>Files</button>
+            <button type="button" aria-pressed={libraryTab === 'playlists'} onClick={() => setLibraryTab('playlists')}>Playlists</button>
             <button type="button" aria-pressed={libraryTab === 'history'} onClick={() => setLibraryTab('history')}>History · {history.length}</button>
           </div>}
-          {isAndroidApp && libraryTab === 'files' ? <AndroidLibrary formatBytes={formatBytes} history={history} /> : <>
+          {isAndroidApp && libraryTab !== 'history' ? <AndroidLibrary formatBytes={formatBytes} history={history}
+            playlistsOpen={libraryTab === 'playlists'} onShowPlaylists={() => setLibraryTab('playlists')} /> : <>
           <div className="workspace-heading">
             <div><span className="panel-kicker">05 / DOWNLOAD HISTORY</span><h2>{isAndroidApp ? 'Recent downloads' : 'Recent download hand-offs'}</h2></div>
             <span className="panel-chip">{history.length} SAVED</span>

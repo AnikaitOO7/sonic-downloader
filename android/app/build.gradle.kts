@@ -42,8 +42,8 @@ android {
         applicationId = "com.sonicdownloader.mobile"
         minSdk = 29
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.5.0"
+        versionCode = 27
+        versionName = "1.6.0"
         resValue("string", "engine_version", engineVersion)
     }
 
